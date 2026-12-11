@@ -1,0 +1,6 @@
+# Full GIS Processing Stack (install in Docker/Linux or Conda environment with GDAL)
+-r requirements.txt
+geopandas>=1.0.0,<2.0.0
+rasterio>=1.4.0,<2.0.0
+fiona>=1.10.0,<2.0.0
+pyproj>=3.7.0,<4.0.0

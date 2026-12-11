@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Next.js
+frontend/.next/
+frontend/out/
+frontend/build/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*firebase-adminsdk*.json
+serviceAccountKey.json
+
+# Logs & Temp
+*.log
+.DS_Store
+Thumbs.db
+tmp/
+/tmp/
+firebase-debug.log
+firestore-debug.log

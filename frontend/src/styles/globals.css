@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import 'leaflet/dist/leaflet.css';
+
+@layer base {
+  html,
+  body {
+    background-color: #ffffff;
+    color: #1e293b;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  h1 {
+    @apply text-[30px] leading-tight font-bold tracking-tight text-navy sm:text-[36px];
+  }
+
+  h2 {
+    @apply text-[22px] leading-snug font-bold tracking-tight text-navy sm:text-[26px];
+  }
+
+  h3 {
+    @apply text-[16px] leading-snug font-semibold text-navy sm:text-[18px];
+  }
+
+  *:focus-visible {
+    @apply outline-2 outline-offset-2 outline-teal;
+  }
+}

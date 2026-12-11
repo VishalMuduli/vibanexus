@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
+    // Central Government Sources Registry: publicly readable, admin-only writes
+    match /sources/{sourceId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Central Resource Catalogue: publicly readable, admin-only writes
+    match /resources/{resourceId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Verification & Sync Audit Logs: admin-only
+    match /verification_logs/{logId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Analytics Aggregates: admin-only
+    match /analytics/{docId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

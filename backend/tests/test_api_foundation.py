@@ -1,0 +1,91 @@
+import json
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    resp = client.get("/api/v1/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert data["service"] == "ViBa Nexus"
+
+
+def test_sources_registry_seeded_without_fake_datasets():
+    sources_resp = client.get("/api/v1/sources")
+    assert sources_resp.status_code == 200
+    sources = sources_resp.json()
+    assert len(sources) >= 6
+    codes = {s["short_code"] for s in sources}
+    assert {"SOI", "BHUVAN", "BHARATMAPS", "OGD", "FSI", "WRIS"}.issubset(codes)
+
+    # Catalogue starts empty rather than fabricating fake government datasets
+    res_resp = client.get("/api/v1/resources")
+    assert res_resp.status_code == 200
+    assert res_resp.json()["meta"]["total_items"] == 0
+
+
+def test_admin_requires_authentication():
+    resp = client.get("/api/v1/admin/analytics")
+    assert resp.status_code == 401
+
+
+def test_admin_create_resource_and_filter():
+    headers = {"Authorization": "Bearer dev-admin-token"}
+    create_resp = client.post(
+        "/api/v1/admin/resources",
+        headers=headers,
+        json={
+            "title": "Test Official Boundary Reference",
+            "description": "Verified test entry for API foundation validation.",
+            "category": "gis_data",
+            "source_id": "src-soi",
+            "source_agency": "Survey of India",
+            "original_url": "https://www.surveyofindia.gov.in/",
+            "download_origin": "external_official",
+            "file_format": "GEOJSON",
+            "licence": "SOI Open Series Map Terms",
+            "tags": ["boundary", "test"],
+        },
+    )
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    assert created["verification_status"] == "unverified"
+
+    list_resp = client.get("/api/v1/resources?category=gis_data&file_format=GEOJSON")
+    assert list_resp.status_code == 200
+    assert list_resp.json()["meta"]["total_items"] >= 1
+
+
+def test_gis_inspect_geojson():
+    sample = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "Delhi"},
+                "geometry": {"type": "Point", "coordinates": [77.209, 28.6139]},
+            }
+        ],
+    }
+    resp = client.post(
+        "/api/v1/gis/inspect",
+        files={"file": ("sample.geojson", json.dumps(sample).encode("utf-8"), "application/geo+json")},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["format"] == "GEOJSON"
+    assert data["feature_count"] == 1
+    assert "Point" in data["geometry_types"]
+
+
+def test_ai_understand_query_and_assistant():
+    u_resp = client.post("/api/v1/ai/understand-query", json={"query": "toposheet 1:50000 shapefile"})
+    assert u_resp.status_code == 200
+    assert "toposheet" in u_resp.json()["inferred_categories"]
+
+    a_resp = client.post("/api/v1/ai/assistant", json={"question": "What CRS does WGS84 use?"})
+    assert a_resp.status_code == 200
+    assert a_resp.json()["provider_used"] == "fallback"
