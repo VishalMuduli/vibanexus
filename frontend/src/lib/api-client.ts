@@ -10,6 +10,11 @@ import type {
   CatalogueResource,
   ConnectorDashboardStats,
   CoordinateLookupResponse,
+  DataGovInBulkImportResult,
+  DataGovInDashboardStats,
+  DataGovInDatasetRecord,
+  DataGovInPreviewResponse,
+  DataGovInVersionRecord,
   DepartmentRecord,
   DownloadVerificationResult,
   GovSourceRecord,
@@ -992,5 +997,59 @@ export const apiClient = {
       });
     },
     listSyncHistory: (token?: string) => request<SyncHistoryRecord[]>('/admin/source-sync-history', { token }),
+  },
+
+  dataGovIn: {
+    listDatasets: (params: { q?: string; category?: string; department?: string; state?: string; file_format?: string; publication_year?: string; page?: number; page_size?: number } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.category) sp.set('category', params.category);
+      if (params.department) sp.set('department', params.department);
+      if (params.state) sp.set('state', params.state);
+      if (params.file_format) sp.set('file_format', params.file_format);
+      if (params.publication_year) sp.set('publication_year', params.publication_year);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<DataGovInDatasetRecord>>(`/data-gov-in/datasets${qs ? `?${qs}` : ''}`);
+    },
+    getDataset: (id: string) => request<DataGovInDatasetRecord>(`/data-gov-in/datasets/${id}`),
+    getPreview: (id: string) => request<DataGovInPreviewResponse>(`/data-gov-in/datasets/${id}/preview`),
+    getVersions: (id: string) => request<DataGovInVersionRecord[]>(`/data-gov-in/datasets/${id}/versions`),
+    listCategories: () => request<string[]>('/data-gov-in/categories'),
+    listDepartments: () => request<string[]>('/data-gov-in/departments'),
+  },
+
+  adminDataGovIn: {
+    getStats: (token?: string) => request<DataGovInDashboardStats>('/admin/data-gov-in/stats', { token }),
+    listDatasets: (params: { q?: string; category?: string; page?: number; page_size?: number } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.category) sp.set('category', params.category);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<DataGovInDatasetRecord>>(`/admin/data-gov-in/datasets${qs ? `?${qs}` : ''}`, { token });
+    },
+    getDataset: (id: string, token?: string) => request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}`, { token }),
+    createDataset: (payload: Record<string, unknown>, token?: string) =>
+      request<DataGovInDatasetRecord>('/admin/data-gov-in/datasets', { method: 'POST', token, body: JSON.stringify(payload) }),
+    updateDataset: (id: string, payload: Record<string, unknown>, token?: string) =>
+      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
+    uploadFile: (id: string, file: File, token?: string) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/upload`, { method: 'POST', token, body: fd });
+    },
+    verifyDataset: (id: string, notes = 'Verified by administrator.', token?: string) =>
+      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/verify?notes=${encodeURIComponent(notes)}`, { method: 'POST', token }),
+    publishDataset: (id: string, token?: string) =>
+      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/publish`, { method: 'POST', token }),
+    archiveDataset: (id: string, token?: string) =>
+      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/archive`, { method: 'POST', token }),
+    bulkImport: (payload: { filename: string; rows: Record<string, unknown>[]; dry_run: boolean; submit_for_verification?: boolean }, token?: string) =>
+      request<DataGovInBulkImportResult>('/admin/data-gov-in/bulk-import', { method: 'POST', token, body: JSON.stringify(payload) }),
+    listImportHistory: (token?: string) => request<DataGovInBulkImportResult[]>('/admin/data-gov-in/import-history', { token }),
+    listVersions: (id: string, token?: string) => request<DataGovInVersionRecord[]>(`/admin/data-gov-in/datasets/${id}/versions`, { token }),
   },
 };

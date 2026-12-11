@@ -4,6 +4,7 @@ from app.api.v1 import (
     ai,
     categories,
     connectors,
+    data_gov_in,
     downloads,
     gis,
     gis_data,
@@ -40,6 +41,8 @@ api_router.include_router(india_gis.public_router)
 api_router.include_router(india_gis.admin_router)
 api_router.include_router(government_connectors.public_router)
 api_router.include_router(government_connectors.admin_router)
+api_router.include_router(data_gov_in.public_router)
+api_router.include_router(data_gov_in.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)

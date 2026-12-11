@@ -449,3 +449,84 @@ def test_government_connectors_manual_workflow_and_ssrf_guard():
     assert pub.status_code == 200
     assert len(pub.json()) == 1
     assert pub.json()[0]["admin_notes"] is None
+
+
+def test_data_gov_in_manual_workflow_upload_preview_and_bulk_import():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Public endpoint starts empty (no fabricated datasets)
+    assert client.get("/api/v1/data-gov-in/datasets").json()["meta"]["total_items"] == 0
+    assert len(client.get("/api/v1/data-gov-in/categories").json()) >= 22
+
+    # Admin creates a dataset manually
+    create_resp = client.post(
+        "/api/v1/admin/data-gov-in/datasets",
+        headers=admin_headers,
+        json={
+            "title": "Odisha District Forest Cover Statistics",
+            "description": "Official district-level forest cover table from Data.gov.in.",
+            "dataset_category": "Forest and Wildlife",
+            "official_dataset_url": "https://www.data.gov.in/resource/test-forest-cover",
+            "dataset_identifier": "ogd-odisha-forest-01",
+            "publishing_department": "Ministry of Environment, Forest and Climate Change",
+            "file_format": "CSV",
+            "state": "Odisha",
+        },
+    )
+    assert create_resp.status_code == 201
+    dataset_id = create_resp.json()["dataset_id"]
+
+    # Draft dataset must not appear publicly
+    assert client.get("/api/v1/data-gov-in/datasets").json()["meta"]["total_items"] == 0
+
+    # Upload a real CSV file and verify + publish
+    csv_bytes = b"district,forest_sq_km\nSundargarh,4123\n"
+    up_resp = client.post(
+        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/upload",
+        headers=admin_headers,
+        files={"file": ("odisha_forest.csv", csv_bytes, "text/csv")},
+    )
+    assert up_resp.status_code == 200
+    assert up_resp.json()["preview_available"] is True
+
+    assert client.post(
+        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/verify",
+        headers=admin_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    # Public preview works for uploaded CSV
+    prev = client.get(f"/api/v1/data-gov-in/datasets/{dataset_id}/preview")
+    assert prev.status_code == 200
+    assert prev.json()["columns"] == ["district", "forest_sq_km"]
+    assert prev.json()["rows"][0]["district"] == "Sundargarh"
+
+    # Bulk import dry-run detects duplicates and invalid rows
+    bulk = client.post(
+        "/api/v1/admin/data-gov-in/bulk-import",
+        headers=admin_headers,
+        json={
+            "filename": "batch.json",
+            "dry_run": True,
+            "rows": [
+                {
+                    "title": "Duplicate ID Row",
+                    "official_dataset_url": "https://www.data.gov.in/resource/dup",
+                    "publishing_department": "NIC",
+                    "dataset_identifier": "ogd-odisha-forest-01",
+                },
+                {
+                    "title": "Valid Row",
+                    "official_dataset_url": "https://www.data.gov.in/resource/valid-row",
+                    "publishing_department": "NIC",
+                    "dataset_identifier": "ogd-valid-02",
+                },
+            ],
+        },
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["valid_count"] == 1
+    assert bulk.json()["rejected_count"] == 1

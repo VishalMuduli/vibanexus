@@ -750,3 +750,87 @@ export interface ConnectorDashboardStats {
   unavailable_or_outdated_count: number;
   recent_sync_count: number;
 }
+
+export interface DataGovInDatasetRecord {
+  dataset_id: string;
+  resource_id: string;
+  title: string;
+  slug?: string | null;
+  description: string;
+  dataset_category: string;
+  subcategory?: string | null;
+  publishing_department: string;
+  ministry_or_organization?: string | null;
+  dataset_identifier?: string | null;
+  official_dataset_url: string;
+  official_download_url?: string | null;
+  hosted_download_url?: string | null;
+  storage_path?: string | null;
+  original_filename?: string | null;
+  file_format: string;
+  file_size?: string | null;
+  state?: string | null;
+  district?: string | null;
+  geographic_coverage?: string | null;
+  crs?: string | null;
+  is_gis_compatible: boolean;
+  licence: string;
+  attribution?: string | null;
+  original_publication_date?: string | null;
+  original_update_date?: string | null;
+  registration_date: string;
+  resource_status: string;
+  verification_status: string;
+  preview_available: boolean;
+  download_available: boolean;
+  version?: string | null;
+  verification_notes?: string | null;
+}
+
+export interface DataGovInVersionRecord {
+  version_id: string;
+  dataset_id: string;
+  version_label: string;
+  original_filename?: string | null;
+  storage_path?: string | null;
+  file_size?: string | null;
+  uploaded_by: string;
+  upload_date: string;
+  update_description: string;
+  verification_status: string;
+}
+
+export interface DataGovInBulkImportResult {
+  import_id: string;
+  filename: string;
+  dry_run: boolean;
+  total_rows: number;
+  valid_count: number;
+  imported_count: number;
+  rejected_count: number;
+  errors: string[];
+  preview_rows: Record<string, unknown>[];
+  created_dataset_ids: string[];
+  created_at: string;
+}
+
+export interface DataGovInDashboardStats {
+  total_datasets: number;
+  published_datasets: number;
+  pending_verification: number;
+  draft_datasets: number;
+  rejected_datasets: number;
+  outdated_datasets: number;
+  unavailable_datasets: number;
+  total_uploaded_files: number;
+}
+
+export interface DataGovInPreviewResponse {
+  dataset_id: string;
+  format: string;
+  preview_available: boolean;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  json_preview?: unknown;
+  message: string;
+}

@@ -32,6 +32,7 @@ const ADMIN_ITEMS = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard, superOnly: false },
   { href: '/admin/sources', label: 'Government Sources', icon: Globe, superOnly: false },
   { href: '/admin/government-connectors', label: 'Gov Connectors', icon: Globe, superOnly: false },
+  { href: '/admin/data-gov-in', label: 'Data.gov.in', icon: Database, superOnly: false },
   { href: '/admin/resources', label: 'Resource Catalogue', icon: Database, superOnly: false },
   { href: '/admin/toposheets', label: 'Toposheets', icon: Layers, superOnly: false },
   { href: '/admin/gis-data', label: 'GIS Data', icon: Layers, superOnly: false },
