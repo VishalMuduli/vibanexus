@@ -175,3 +175,64 @@ def test_search_suggestions_history_and_ai_search():
     body = ai_resp.json()
     assert body["detected_location"] == "Odisha"
     assert "explanation" in body
+
+
+def test_toposheet_lifecycle_spatial_search_and_import():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Public endpoint starts empty (no fake sheets)
+    assert client.get("/api/v1/toposheets").json()["meta"]["total_items"] == 0
+
+    # Create a sheet with verified footprint
+    create_resp = client.post(
+        "/api/v1/admin/toposheets",
+        headers=admin_headers,
+        json={
+            "sheet_number": "73C/1",
+            "sheet_name": "Sundargarh Test Sheet",
+            "map_series": "Open Series Map",
+            "scale": "1:50,000",
+            "state": "Odisha",
+            "district": "Sundargarh",
+            "bounding_box": [84.0, 22.0, 84.25, 22.25],
+            "official_source_url": "https://onlinemaps.surveyofindia.gov.in/",
+            "available_formats": ["PDF"],
+            "licence": "SOI Open Series Map Terms",
+        },
+    )
+    assert create_resp.status_code == 201
+    sheet_id = create_resp.json()["sheet_id"]
+
+    # Draft sheet must not appear publicly
+    assert client.get("/api/v1/toposheets").json()["meta"]["total_items"] == 0
+
+    # Verify and publish
+    assert client.post(
+        f"/api/v1/admin/toposheets/{sheet_id}/verify",
+        headers=admin_headers,
+        json={"status": "verified", "notes": "Verified index."},
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/toposheets/{sheet_id}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    # Spatial point-in-bbox search inside [84.0..84.25, 22.0..22.25]
+    spatial = client.get("/api/v1/toposheets/search?lat=22.1&lon=84.1")
+    assert spatial.status_code == 200
+    assert spatial.json()["meta"]["total_items"] == 1
+    assert spatial.json()["items"][0]["sheet_number"] == "73C/1"
+
+    # Invalid coordinate validation
+    assert client.get("/api/v1/toposheets/search?lat=999&lon=84.1").status_code == 422
+
+    # CSV import dry-run rejects invalid/duplicate rows cleanly
+    csv_data = "sheet_number,official_source_url,scale\n73C/2,https://www.surveyofindia.gov.in/,1:50,000\n,https://www.surveyofindia.gov.in/,1:50,000\n"
+    imp = client.post(
+        "/api/v1/admin/toposheets/import?dry_run=true",
+        headers=admin_headers,
+        files={"file": ("sheets.csv", csv_data.encode("utf-8"), "text/csv")},
+    )
+    assert imp.status_code == 200
+    assert imp.json()["valid_count"] == 1
+    assert imp.json()["rejected_count"] == 1

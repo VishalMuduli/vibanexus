@@ -11,6 +11,8 @@ import type {
   ResourceFormat,
   ResourceStatus,
   ResourceUpdateRecord,
+  ToposheetImportResult,
+  ToposheetRecord,
   VerificationStatus,
 } from '@/types';
 
@@ -279,6 +281,32 @@ export const apiClient = {
       body: JSON.stringify({ query, limit }),
     }),
 
+  toposheets: {
+    list: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<ToposheetRecord>>(`/toposheets${qs ? `?${qs}` : ''}`);
+    },
+    search: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<ToposheetRecord>>(`/toposheets/search${qs ? `?${qs}` : ''}`);
+    },
+    get: (sheetId: string) => request<ToposheetRecord>(`/toposheets/${sheetId}`),
+    coverage: () =>
+      request<{
+        total_published_sheets: number;
+        sheets_with_footprints: number;
+        feature_collection: Record<string, unknown>;
+      }>('/toposheets/coverage'),
+  },
+
   askGisAssistant: (question: string) =>
     request<{ answer: string; provider_used: string; disclaimer: string }>('/ai/assistant', {
       method: 'POST',
@@ -414,5 +442,56 @@ export const apiClient = {
         body: JSON.stringify({ role }),
       }),
     listAuditLogs: (token?: string) => request<RoleAuditLogItem[]>('/admin/audit-logs', { token }),
+    toposheets: {
+      list: (q?: string, token?: string) =>
+        request<PaginatedResponse<ToposheetRecord>>(
+          `/admin/toposheets${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+          { token }
+        ),
+      get: (sheetId: string, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<ToposheetRecord>('/admin/toposheets', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (sheetId: string, payload: Record<string, unknown>, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      verify: (sheetId: string, payload: { status: string; notes: string }, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/verify`, {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      checkAvailability: (sheetId: string, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/availability-check`, {
+          method: 'POST',
+          token,
+        }),
+      publish: (sheetId: string, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/publish`, {
+          method: 'POST',
+          token,
+        }),
+      unpublish: (sheetId: string, token?: string) =>
+        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/unpublish`, {
+          method: 'POST',
+          token,
+        }),
+      importIndex: (file: File, dryRun = true, token?: string) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return request<ToposheetImportResult>(`/admin/toposheets/import?dry_run=${dryRun}`, {
+          method: 'POST',
+          token,
+          body: fd,
+        });
+      },
+    },
   },
 };

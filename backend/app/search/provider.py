@@ -48,7 +48,7 @@ def _score_resource(res: CatalogueResource, tokens: List[str]) -> int:
     desc_l = res.description.lower()
     tags_l = " ".join(res.tags).lower()
     loc_l = " ".join(
-        filter(None, [res.state, res.district, res.state_or_region, res.geographic_coverage])
+        filter(None, [res.state, res.district, res.state_or_region, res.geographic_coverage, res.map_sheet_number])
     ).lower()
 
     for tok in tokens:

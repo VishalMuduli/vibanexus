@@ -32,6 +32,7 @@ const ADMIN_ITEMS = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard, superOnly: false },
   { href: '/admin/sources', label: 'Government Sources', icon: Globe, superOnly: false },
   { href: '/admin/resources', label: 'Resource Catalogue', icon: Database, superOnly: false },
+  { href: '/admin/toposheets', label: 'Toposheets', icon: Layers, superOnly: false },
   { href: '/admin/categories', label: 'Categories', icon: FolderTree, superOnly: false },
   { href: '/admin/uploads', label: 'File Management', icon: UploadCloud, superOnly: false },
   { href: '/admin/verification', label: 'Download Verification', icon: CheckCircle2, superOnly: false },

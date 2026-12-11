@@ -196,3 +196,53 @@ export interface GISInspectionResult {
   preview_geojson?: Record<string, unknown> | null;
   warnings: string[];
 }
+
+export interface ToposheetRecord {
+  sheet_id: string;
+  resource_id: string;
+  sheet_number: string;
+  sheet_name?: string | null;
+  map_series?: string | null;
+  map_series_id?: string | null;
+  scale?: string | null;
+  edition?: string | null;
+  publication_year?: string | null;
+  revision_year?: string | null;
+  organization: string;
+  language?: string | null;
+  country: string;
+  state?: string | null;
+  district?: string | null;
+  subdivision?: string | null;
+  geographic_coverage?: string | null;
+  bounding_box?: number[] | null;
+  footprint_geojson?: Record<string, unknown> | null;
+  crs?: string | null;
+  epsg_code?: string | null;
+  available_formats: string[];
+  file_size?: string | null;
+  checksum_sha256?: string | null;
+  source_id: string;
+  official_source_url: string;
+  authorized_download_url?: string | null;
+  licence: string;
+  attribution: string;
+  access_type: string;
+  access_restrictions?: string | null;
+  availability_status: string;
+  verification_status: string;
+  resource_status: string;
+  last_checked?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToposheetImportResult {
+  dry_run: boolean;
+  total_rows: number;
+  valid_count: number;
+  imported_count: number;
+  rejected_count: number;
+  errors: { row_number: number; sheet_number?: string | null; reason: string }[];
+  preview_sheets: Record<string, unknown>[];
+}
