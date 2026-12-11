@@ -1,3 +1,4 @@
+
 export type ResourceCategory =
   | 'toposheet'
   | 'gis_data'
