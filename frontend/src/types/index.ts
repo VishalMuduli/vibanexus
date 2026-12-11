@@ -3,24 +3,65 @@ export type ResourceCategory =
   | 'gis_data'
   | 'government_document'
   | 'satellite_data'
-  | 'map_gallery';
+  | 'map_gallery'
+  | 'map_services'
+  | 'dem'
+  | 'administrative_boundaries'
+  | 'environmental_data'
+  | 'infrastructure_data'
+  | 'water_resources'
+  | 'forest_land_use'
+  | 'other';
 
 export type ResourceFormat =
+  | 'SHP'
+  | 'SHX'
+  | 'DBF'
+  | 'PRJ'
+  | 'GEOJSON'
   | 'KML'
   | 'KMZ'
-  | 'SHP'
-  | 'GEOJSON'
+  | 'GPKG'
+  | 'GEOTIFF'
+  | 'TIFF'
+  | 'IMG'
+  | 'DEM'
+  | 'JPEG'
+  | 'PNG'
+  | 'PDF'
+  | 'DOCX'
+  | 'XLSX'
+  | 'CSV'
   | 'WMS'
   | 'WMTS'
-  | 'GEOTIFF'
-  | 'DEM'
-  | 'PDF'
-  | 'CSV'
+  | 'WFS'
+  | 'XYZ_TILES'
   | 'OTHER';
 
-export type DownloadOrigin = 'official_hosted' | 'external_official' | 'archived_mirror';
+export type DownloadOrigin =
+  | 'official_hosted'
+  | 'external_official'
+  | 'archived_mirror'
+  | 'metadata_only';
 
-export type VerificationStatus = 'verified' | 'pending' | 'unreachable' | 'unverified';
+export type VerificationStatus =
+  | 'pending'
+  | 'verified'
+  | 'rejected'
+  | 'expired'
+  | 'unavailable'
+  | 'unreachable'
+  | 'unverified';
+
+export type ResourceStatus =
+  | 'draft'
+  | 'pending_verification'
+  | 'verified'
+  | 'published'
+  | 'rejected'
+  | 'expired'
+  | 'unavailable'
+  | 'archived';
 
 export interface SpatialBounds {
   min_lon: number;
@@ -48,24 +89,62 @@ export interface GovernmentSource {
 export interface CatalogueResource {
   id: string;
   title: string;
+  slug?: string | null;
   description: string;
+  short_description?: string | null;
   category: ResourceCategory;
+  subcategory?: string | null;
+  resource_status: ResourceStatus;
+  country?: string;
+  state?: string | null;
+  district?: string | null;
+  state_or_region?: string | null;
+  geographic_coverage?: string | null;
   source_id: string;
   source_agency: string;
+  department?: string | null;
+  source_attribution?: string | null;
   original_url: string;
   download_url?: string | null;
   download_origin: DownloadOrigin;
+  download_available: boolean;
+  preview_available: boolean;
   file_format: ResourceFormat;
+  available_formats?: ResourceFormat[];
+  file_size?: string | null;
   licence: string;
+  licence_url?: string | null;
+  attribution_required?: boolean;
+  commercial_use_allowed?: boolean | null;
+  redistribution_allowed?: boolean | null;
   tags: string[];
-  state_or_region?: string | null;
   spatial_bounds?: SpatialBounds | null;
   crs?: string | null;
+  epsg_code?: string | null;
+  map_sheet_number?: string | null;
+  map_scale?: string | null;
+  map_series?: string | null;
+  publication_date?: string | null;
+  version?: string | null;
   verification_status: VerificationStatus;
+  verification_method?: string | null;
+  verification_notes?: string | null;
   last_verified_at?: string | null;
   source_updated_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ResourceUpdateRecord {
+  update_id: string;
+  resource_id: string;
+  previous_version: string;
+  current_version: string;
+  updated_fields: string[];
+  update_description: string;
+  updated_by: string;
+  updated_at: string;
+  verification_status: VerificationStatus;
 }
 
 export interface PaginationMeta {
@@ -85,9 +164,14 @@ export interface AdminAnalyticsSummary {
   active_sources: number;
   total_resources: number;
   verified_resources: number;
+  published_resources?: number;
+  pending_resources?: number;
+  expired_resources?: number;
   unreachable_resources: number;
   resources_by_category: Record<string, number>;
   resources_by_format: Record<string, number>;
+  resources_by_state?: Record<string, number>;
+  resources_by_source?: Record<string, number>;
 }
 
 export interface DownloadVerificationResult {

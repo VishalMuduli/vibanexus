@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Check, Copy, Download, ExternalLink, Eye, Share2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, Copy, Download, ExternalLink, Eye, History, Share2 } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
-import type { CatalogueResource } from '@/types';
+import { useAuth } from '@/context/AuthContext';
+import type { CatalogueResource, ResourceUpdateRecord } from '@/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Card } from '@/components/ui/Card';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
@@ -14,15 +15,21 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 
 export default function ResourceDetailPage() {
   const params = useParams<{ id: string }>();
+  const { user } = useAuth();
   const [resource, setResource] = useState<CatalogueResource | null>(null);
+  const [updates, setUpdates] = useState<ResourceUpdateRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (!params?.id) return;
     apiClient
       .getResource(params.id)
-      .then(setResource)
+      .then((res) => {
+        setResource(res);
+        apiClient.getResourceUpdates(res.id).then(setUpdates).catch(() => setUpdates([]));
+      })
       .catch((err) => {
         setError(err instanceof ApiClientError ? err.message : 'Unable to load resource.');
       });
@@ -54,6 +61,16 @@ export default function ResourceDetailPage() {
     }
   };
 
+  const handleSave = async () => {
+    if (!resource || !user) return;
+    try {
+      await apiClient.users.saveResource(resource.id);
+      setSaved(true);
+    } catch {
+      // Ignore save error
+    }
+  };
+
   if (error) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-10">
@@ -75,19 +92,18 @@ export default function ResourceDetailPage() {
     );
   }
 
-  const isPreviewable = ['GEOJSON', 'KML', 'KMZ', 'WMS', 'WMTS'].includes(resource.file_format);
+  const isPreviewable =
+    resource.preview_available || ['GEOJSON', 'KML', 'KMZ', 'WMS', 'WMTS'].includes(resource.file_format);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mb-4">
-        <Breadcrumb
-          items={[
-            { label: 'Home', href: '/' },
-            { label: 'Explore', href: '/explore' },
-            { label: resource.title },
-          ]}
-        />
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <Breadcrumb
+        items={[
+          { label: 'Home', href: '/' },
+          { label: 'Explore', href: '/explore' },
+          { label: resource.title },
+        ]}
+      />
 
       <Card className="p-6 sm:p-8">
         <div className="flex flex-wrap items-center gap-2">
@@ -97,7 +113,7 @@ export default function ResourceDetailPage() {
             {resource.verification_status}
           </StatusBadge>
           <StatusBadge variant="neutral">
-            {resource.download_origin === 'official_hosted' ? 'Official Hosted' : 'External Official Source'}
+            {resource.download_origin === 'official_hosted' ? 'Hosted by ViBa Nexus' : 'External Official Source'}
           </StatusBadge>
         </div>
 
@@ -106,31 +122,54 @@ export default function ResourceDetailPage() {
 
         <dl className="mt-6 grid gap-4 border-t border-surface-border pt-5 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">Government Department / Agency</dt>
+            <dt className="text-xs font-medium uppercase text-ink-muted">Source Agency</dt>
             <dd className="mt-1 font-medium text-navy">{resource.source_agency}</dd>
           </div>
           <div>
             <dt className="text-xs font-medium uppercase text-ink-muted">Licence</dt>
-            <dd className="mt-1 text-ink">{resource.licence}</dd>
+            <dd className="mt-1 text-ink">{resource.licence || 'Licence information not verified.'}</dd>
           </div>
           <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">State / Region</dt>
-            <dd className="mt-1 text-ink">{resource.state_or_region || 'India'}</dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">Coordinate Reference System</dt>
-            <dd className="mt-1 font-mono text-ink">{resource.crs || 'Not specified'}</dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">Last Updated</dt>
+            <dt className="text-xs font-medium uppercase text-ink-muted">Location / Coverage</dt>
             <dd className="mt-1 text-ink">
-              {new Date(resource.updated_at).toLocaleDateString('en-IN')}
+              {[resource.district, resource.state, resource.geographic_coverage || 'India']
+                .filter(Boolean)
+                .join(', ')}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">Preview Availability</dt>
+            <dt className="text-xs font-medium uppercase text-ink-muted">File Size & Formats</dt>
             <dd className="mt-1 text-ink">
-              {isPreviewable ? 'Supported in India GIS Explorer' : 'Metadata & official source link'}
+              {(resource.available_formats?.length ? resource.available_formats : [resource.file_format]).join(', ')}
+              {resource.file_size ? ` (${resource.file_size})` : ''}
+            </dd>
+          </div>
+          {resource.crs || resource.epsg_code ? (
+            <div>
+              <dt className="text-xs font-medium uppercase text-ink-muted">CRS / EPSG</dt>
+              <dd className="mt-1 font-mono text-ink">
+                {[resource.crs, resource.epsg_code].filter(Boolean).join(' / ')}
+              </dd>
+            </div>
+          ) : null}
+          {resource.map_sheet_number || resource.map_scale ? (
+            <div>
+              <dt className="text-xs font-medium uppercase text-ink-muted">Toposheet Metadata</dt>
+              <dd className="mt-1 text-ink">
+                {[resource.map_sheet_number, resource.map_scale].filter(Boolean).join(' • ')}
+              </dd>
+            </div>
+          ) : null}
+          <div>
+            <dt className="text-xs font-medium uppercase text-ink-muted">Publication & Version</dt>
+            <dd className="mt-1 text-ink">
+              {resource.publication_date || 'N/A'} (v{resource.version || '1.0'})
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium uppercase text-ink-muted">Last Catalogue Update</dt>
+            <dd className="mt-1 text-ink">
+              {new Date(resource.updated_at).toLocaleDateString('en-IN')}
             </dd>
           </div>
         </dl>
@@ -145,7 +184,7 @@ export default function ResourceDetailPage() {
             </Link>
           ) : null}
 
-          {resource.download_url ? (
+          {resource.download_available && resource.download_url ? (
             <a
               href={resource.download_url}
               target="_blank"
@@ -165,6 +204,17 @@ export default function ResourceDetailPage() {
             Visit Official Source <ExternalLink className="h-4 w-4" />
           </a>
 
+          {user ? (
+            <button
+              type="button"
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-3 py-2 text-sm font-medium text-navy hover:border-teal"
+            >
+              <Bookmark className="h-4 w-4 text-teal" />
+              {saved ? 'Saved' : 'Save Resource'}
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={handleCopyLink}
@@ -183,6 +233,27 @@ export default function ResourceDetailPage() {
           </button>
         </div>
       </Card>
+
+      {updates.length > 0 ? (
+        <Card className="p-6">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
+            <History className="h-4 w-4 text-teal" /> Update History
+          </h2>
+          <div className="mt-4 divide-y divide-surface-border text-sm">
+            {updates.map((upd) => (
+              <div key={upd.update_id} className="py-3">
+                <div className="flex items-center justify-between text-xs text-ink-muted">
+                  <span className="font-medium text-navy">
+                    v{upd.previous_version} &rarr; v{upd.current_version}
+                  </span>
+                  <span>{new Date(upd.updated_at).toLocaleString('en-IN')}</span>
+                </div>
+                <p className="mt-1 text-xs text-ink">{upd.update_description}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

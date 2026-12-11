@@ -9,6 +9,8 @@ import type {
   PaginatedResponse,
   ResourceCategory,
   ResourceFormat,
+  ResourceStatus,
+  ResourceUpdateRecord,
   VerificationStatus,
 } from '@/types';
 
@@ -28,11 +30,23 @@ export interface UserProfile {
   full_name: string;
   email: string;
   profile_image?: string | null;
+  organization?: string | null;
+  designation?: string | null;
   role: 'public_user' | 'admin' | 'super_admin';
   account_status: string;
+  email_verified: boolean;
   created_at: string;
   updated_at: string;
   last_login?: string | null;
+}
+
+export interface RoleAuditLogItem {
+  audit_id: string;
+  target_uid: string;
+  previous_role: string;
+  new_role: string;
+  changed_by_uid: string;
+  timestamp: string;
 }
 
 export interface SavedResourceItem {
@@ -190,6 +204,9 @@ export const apiClient = {
 
   getResource: (id: string) => request<CatalogueResource>(`/resources/${id}`),
 
+  getResourceUpdates: (id: string) =>
+    request<ResourceUpdateRecord[]>(`/resources/${id}/updates`),
+
   aiSearch: (query: string, limit = 20) =>
     request<PaginatedResponse<CatalogueResource>>('/ai/search', {
       method: 'POST',
@@ -210,7 +227,15 @@ export const apiClient = {
 
   users: {
     getMe: (token?: string) => request<UserProfile>('/users/me', { token }),
-    updateMe: (payload: { full_name?: string; profile_image?: string }, token?: string) =>
+    updateMe: (
+      payload: {
+        full_name?: string;
+        profile_image?: string;
+        organization?: string;
+        designation?: string;
+      },
+      token?: string
+    ) =>
       request<UserProfile>('/users/me', {
         method: 'PATCH',
         token,
@@ -251,8 +276,49 @@ export const apiClient = {
 
   admin: {
     getAnalytics: (token?: string) => request<AdminAnalyticsSummary>('/admin/analytics', { token }),
+    listResources: (
+      params: { q?: string; resource_status?: ResourceStatus; page?: number; page_size?: number } = {},
+      token?: string
+    ) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.resource_status) sp.set('resource_status', params.resource_status);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<CatalogueResource>>(`/admin/resources${qs ? `?${qs}` : ''}`, {
+        token,
+      });
+    },
+    getResource: (id: string, token?: string) =>
+      request<CatalogueResource>(`/admin/resources/${id}`, { token }),
     verifyResource: (resourceId: string, token?: string) =>
       request<DownloadVerificationResult>(`/admin/resources/${resourceId}/verify`, {
+        method: 'POST',
+        token,
+      }),
+    manualVerifyResource: (
+      resourceId: string,
+      payload: { status: string; notes: string },
+      token?: string
+    ) =>
+      request<CatalogueResource>(`/admin/resources/${resourceId}/verify-manual`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    publishResource: (resourceId: string, token?: string) =>
+      request<CatalogueResource>(`/admin/resources/${resourceId}/publish`, {
+        method: 'POST',
+        token,
+      }),
+    unpublishResource: (resourceId: string, token?: string) =>
+      request<CatalogueResource>(`/admin/resources/${resourceId}/unpublish`, {
+        method: 'POST',
+        token,
+      }),
+    archiveResource: (resourceId: string, token?: string) =>
+      request<CatalogueResource>(`/admin/resources/${resourceId}/archive`, {
         method: 'POST',
         token,
       }),
@@ -262,11 +328,25 @@ export const apiClient = {
         token,
         body: JSON.stringify(payload),
       }),
+    updateResource: (resourceId: string, payload: Record<string, unknown>, token?: string) =>
+      request<CatalogueResource>(`/admin/resources/${resourceId}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
     createSource: (payload: Record<string, unknown>, token?: string) =>
       request<GovernmentSource>('/admin/sources', {
         method: 'POST',
         token,
         body: JSON.stringify(payload),
       }),
+    listUsers: (token?: string) => request<UserProfile[]>('/admin/users', { token }),
+    assignUserRole: (uid: string, role: 'public_user' | 'admin' | 'super_admin', token?: string) =>
+      request<UserProfile>(`/admin/users/${uid}/role`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify({ role }),
+      }),
+    listAuditLogs: (token?: string) => request<RoleAuditLogItem[]>('/admin/audit-logs', { token }),
   },
 };

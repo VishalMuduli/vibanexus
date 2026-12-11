@@ -10,7 +10,7 @@ from app.models.admin import (
     DownloadVerificationResult,
     FileUploadResult,
 )
-from app.models.resource import CatalogueResourceUpdate, VerificationStatus
+from app.models.resource import ResourceStatus, VerificationStatus
 from app.services.catalogue_service import catalogue_service
 from app.services.firebase_service import firebase_service
 from app.services.source_service import source_service
@@ -109,18 +109,25 @@ class AdminService:
 
     def get_analytics_summary(self) -> AdminAnalyticsSummary:
         sources = source_service.list_sources()
-        resources, _ = catalogue_service.list_resources(page=1, page_size=100)
+        resources, _ = catalogue_service.list_resources(public_only=False, page=1, page_size=500)
         cat_counts = Counter(r.category.value for r in resources)
         fmt_counts = Counter(r.file_format.value for r in resources)
+        state_counts = Counter(r.state or r.state_or_region or "Unspecified" for r in resources)
+        source_counts = Counter(r.source_agency for r in resources)
 
         return AdminAnalyticsSummary(
             total_sources=len(sources),
             active_sources=sum(1 for s in sources if s.is_active),
             total_resources=len(resources),
             verified_resources=sum(1 for r in resources if r.verification_status == VerificationStatus.VERIFIED),
+            published_resources=sum(1 for r in resources if r.resource_status == ResourceStatus.PUBLISHED),
+            pending_resources=sum(1 for r in resources if r.verification_status == VerificationStatus.PENDING),
+            expired_resources=sum(1 for r in resources if r.verification_status == VerificationStatus.EXPIRED),
             unreachable_resources=sum(1 for r in resources if r.verification_status == VerificationStatus.UNREACHABLE),
             resources_by_category=dict(cat_counts),
             resources_by_format=dict(fmt_counts),
+            resources_by_state=dict(state_counts),
+            resources_by_source=dict(source_counts),
         )
 
 

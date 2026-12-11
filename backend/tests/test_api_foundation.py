@@ -52,11 +52,36 @@ def test_admin_create_resource_and_filter():
     )
     assert create_resp.status_code == 201
     created = create_resp.json()
-    assert created["verification_status"] == "unverified"
+    res_id = created["id"]
+    assert created["verification_status"] == "pending"
+    assert created["resource_status"] == "draft"
+
+    # Unverified/draft resource must not be exposed on public catalogue API
+    pre_list = client.get("/api/v1/resources?category=gis_data&file_format=GEOJSON")
+    assert pre_list.status_code == 200
+    assert pre_list.json()["meta"]["total_items"] == 0
+
+    # Verify manually and publish
+    verify_resp = client.post(
+        f"/api/v1/admin/resources/{res_id}/verify-manual",
+        headers=headers,
+        json={"status": "verified", "notes": "Checked official portal."},
+    )
+    assert verify_resp.status_code == 200
+    assert verify_resp.json()["verification_status"] == "verified"
+
+    pub_resp = client.post(f"/api/v1/admin/resources/{res_id}/publish", headers=headers)
+    assert pub_resp.status_code == 200
+    assert pub_resp.json()["resource_status"] == "published"
 
     list_resp = client.get("/api/v1/resources?category=gis_data&file_format=GEOJSON")
     assert list_resp.status_code == 200
     assert list_resp.json()["meta"]["total_items"] >= 1
+
+    # Update history recorded
+    upd_resp = client.get(f"/api/v1/resources/{res_id}/updates")
+    assert upd_resp.status_code == 200
+    assert len(upd_resp.json()) >= 1
 
 
 def test_gis_inspect_geojson():
@@ -113,3 +138,21 @@ def test_categories_featured_recent_and_user_endpoints():
 
     # Public user cannot access admin endpoints
     assert client.get("/api/v1/admin/analytics", headers=user_headers).status_code == 403
+
+    # Super Admin can list users, promote public user to admin, and inspect audit logs
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+    users_resp = client.get("/api/v1/admin/users", headers=admin_headers)
+    assert users_resp.status_code == 200
+    assert any(u["uid"] == "dev-user" for u in users_resp.json())
+
+    role_resp = client.patch(
+        "/api/v1/admin/users/dev-user/role",
+        headers=admin_headers,
+        json={"role": "admin"},
+    )
+    assert role_resp.status_code == 200
+    assert role_resp.json()["role"] == "admin"
+
+    audit_resp = client.get("/api/v1/admin/audit-logs", headers=admin_headers)
+    assert audit_resp.status_code == 200
+    assert len(audit_resp.json()) >= 1

@@ -1,139 +1,152 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
-import { Card } from '@/components/ui/Card';
+import type { CatalogueResource, ResourceStatus } from '@/types';
+import { DataTable } from '@/components/ui/DataTable';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ErrorMessage } from '@/components/ui/ErrorMessage';
 
 export default function AdminResourcesPage() {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [sourceId, setSourceId] = useState('src-soi');
-  const [sourceAgency, setSourceAgency] = useState('Survey of India');
-  const [originalUrl, setOriginalUrl] = useState('');
-  const [category, setCategory] = useState('gis_data');
-  const [fileFormat, setFileFormat] = useState('GEOJSON');
-  const [licence, setLicence] = useState('National Geospatial Policy / SOI Terms');
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [resources, setResources] = useState<CatalogueResource[]>([]);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<CatalogueResource | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatusMsg(null);
+  const loadResources = useCallback(async () => {
+    setError(null);
     try {
-      const created = await apiClient.admin.createResource(
-        {
-          title,
-          description,
-          category,
-          source_id: sourceId,
-          source_agency: sourceAgency,
-          original_url: originalUrl,
-          download_origin: 'external_official',
-          file_format: fileFormat,
-          licence,
-          tags: [],
-        },
-        'dev-admin-token'
-      );
-      setStatusMsg(`Created resource '${created.title}' (${created.id}).`);
-      setTitle('');
-      setDescription('');
-      setOriginalUrl('');
+      const res = await apiClient.admin.listResources({
+        q: query.trim() || undefined,
+        resource_status: (statusFilter as ResourceStatus) || undefined,
+        page: 1,
+        page_size: 50,
+      });
+      setResources(res.items);
     } catch (err) {
-      setStatusMsg(err instanceof ApiClientError ? err.message : 'Failed to create resource.');
+      setError(err instanceof ApiClientError ? err.message : 'Unable to load admin resources.');
+    }
+  }, [query, statusFilter]);
+
+  useEffect(() => {
+    loadResources();
+  }, [loadResources]);
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    try {
+      await apiClient.admin.archiveResource(archiveTarget.id);
+      setArchiveTarget(null);
+      loadResources();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to archive resource.');
     }
   };
 
   return (
-    <Card className="p-6">
-      <h2 className="text-base font-semibold text-navy">Register Verified Resource</h2>
-      <p className="mt-1 text-xs text-slate-500">
-        All entries require original agency attribution, official URL, format, and licence.
-      </p>
-
-      <form onSubmit={handleSubmit} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <input
-          required
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Resource Title"
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
-        />
-        <textarea
-          required
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Official description & spatial coverage"
-          rows={3}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:col-span-2"
-        />
-        <input
-          required
-          type="url"
-          value={originalUrl}
-          onChange={(e) => setOriginalUrl(e.target.value)}
-          placeholder="Original Official URL (https://...)"
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
-        <input
-          required
-          value={sourceAgency}
-          onChange={(e) => setSourceAgency(e.target.value)}
-          placeholder="Source Agency"
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        >
-          <option value="toposheet">Toposheet</option>
-          <option value="gis_data">GIS Data</option>
-          <option value="government_document">Government Document</option>
-          <option value="satellite_data">Satellite Data</option>
-          <option value="map_gallery">Map Gallery</option>
-        </select>
-        <select
-          value={fileFormat}
-          onChange={(e) => setFileFormat(e.target.value)}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        >
-          <option value="GEOJSON">GeoJSON</option>
-          <option value="SHP">Shapefile (SHP)</option>
-          <option value="KML">KML</option>
-          <option value="KMZ">KMZ</option>
-          <option value="WMS">WMS</option>
-          <option value="WMTS">WMTS</option>
-          <option value="GEOTIFF">GeoTIFF</option>
-          <option value="DEM">DEM</option>
-          <option value="PDF">PDF</option>
-        </select>
-        <input
-          required
-          value={licence}
-          onChange={(e) => setLicence(e.target.value)}
-          placeholder="Licence"
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
-        <input
-          required
-          value={sourceId}
-          onChange={(e) => setSourceId(e.target.value)}
-          placeholder="Source ID (e.g., src-soi)"
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
-        <div className="sm:col-span-2">
-          <button
-            type="submit"
-            className="rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
+    <div className="space-y-4">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search catalogue..."
+            className="rounded-md border border-surface-border bg-white px-3 py-2 text-sm"
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by workflow status"
+            className="rounded-md border border-surface-border bg-white px-3 py-2 text-sm"
           >
-            Save Resource
-          </button>
+            <option value="">All Statuses</option>
+            <option value="draft">Draft</option>
+            <option value="pending_verification">Pending Verification</option>
+            <option value="verified">Verified</option>
+            <option value="published">Published</option>
+            <option value="archived">Archived</option>
+          </select>
         </div>
-      </form>
 
-      {statusMsg ? (
-        <p className="mt-4 rounded-md bg-slate-100 p-3 text-xs text-navy">{statusMsg}</p>
-      ) : null}
-    </Card>
+        <Link
+          href="/admin/resources/add"
+          className="inline-flex items-center gap-1.5 rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
+        >
+          <Plus className="h-4 w-4" /> Add Resource
+        </Link>
+      </div>
+
+      {error ? <ErrorMessage message={error} onRetry={loadResources} /> : null}
+
+      <DataTable
+        data={resources}
+        rowKey={(r) => r.id}
+        emptyMessage="No catalogue resources found."
+        columns={[
+          {
+            key: 'title',
+            header: 'Resource',
+            render: (r) => (
+              <Link href={`/admin/resources/${r.id}`} className="font-medium text-navy hover:text-teal-dark">
+                {r.title}
+              </Link>
+            ),
+          },
+          { key: 'agency', header: 'Source', render: (r) => r.source_agency },
+          { key: 'format', header: 'Format', render: (r) => <StatusBadge variant="navy">{r.file_format}</StatusBadge> },
+          {
+            key: 'verification',
+            header: 'Verification',
+            render: (r) => (
+              <StatusBadge variant={r.verification_status === 'verified' ? 'success' : 'warning'}>
+                {r.verification_status}
+              </StatusBadge>
+            ),
+          },
+          {
+            key: 'status',
+            header: 'Workflow',
+            render: (r) => (
+              <StatusBadge variant={r.resource_status === 'published' ? 'teal' : 'neutral'}>
+                {r.resource_status}
+              </StatusBadge>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (r) => (
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <Link href={`/admin/resources/${r.id}/edit`} className="text-teal-dark hover:underline">
+                  Edit
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setArchiveTarget(r)}
+                  className="text-rose-600 hover:underline"
+                >
+                  Archive
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title="Archive Resource"
+        description={`Archive "${archiveTarget?.title}"? Archived resources are removed from public visibility while preserving historical records.`}
+        confirmLabel="Archive"
+        danger
+        onConfirm={handleArchive}
+        onCancel={() => setArchiveTarget(null)}
+      />
+    </div>
   );
 }

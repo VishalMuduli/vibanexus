@@ -10,14 +10,13 @@ import { Button } from '@/components/ui/Button';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setMessage(null);
     const auth = getFirebaseAuth();
     if (!auth) {
       setError('Firebase Web SDK is not configured.');
@@ -26,11 +25,11 @@ export default function ForgotPasswordPage() {
 
     setLoading(true);
     try {
-      await sendPasswordResetEmail(auth, email);
-      setMessage('Password reset instructions have been sent if this email is registered.');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Unable to send reset email.');
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch {
+      // Do not reveal whether the email exists in Firebase Authentication
     } finally {
+      setSubmitted(true);
       setLoading(false);
     }
   };
@@ -42,13 +41,13 @@ export default function ForgotPasswordPage() {
           <BrandLogo size="md" />
           <h1 className="mt-4 text-xl font-bold text-navy">Reset Your Password</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            Enter your registered email address to receive a Firebase password reset link.
+            Enter your email address to receive password reset instructions.
           </p>
         </div>
 
-        {message ? (
+        {submitted ? (
           <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-            {message}
+            If an account exists for that email address, a password reset link has been sent.
           </div>
         ) : null}
 

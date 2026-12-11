@@ -1,8 +1,30 @@
-from typing import Any, Dict, Optional
-from fastapi import Depends, Header
+import time
+from collections import defaultdict, deque
+from typing import Any, Deque, Dict, Optional
+from fastapi import Depends, Header, Request
 from app.core.config import get_settings
-from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.exceptions import AppException, ForbiddenError, UnauthorizedError
 from app.services.firebase_service import firebase_service
+
+_RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+async def rate_limit_auth(request: Request) -> None:
+    """Simple sliding-window rate limiter for authentication-sensitive endpoints."""
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    window = 60.0
+    max_requests = 30
+    bucket = _RATE_BUCKETS[client_ip]
+    while bucket and now - bucket[0] > window:
+        bucket.popleft()
+    if len(bucket) >= max_requests:
+        raise AppException(
+            code="RATE_LIMITED",
+            message="Too many requests. Please try again shortly.",
+            status_code=429,
+        )
+    bucket.append(now)
 
 
 async def get_current_user(
@@ -23,6 +45,7 @@ async def get_current_user(
                 return {
                     "uid": "dev-admin",
                     "email": "admin@vibanexus.local",
+                    "email_verified": True,
                     "admin": True,
                     "role": "super_admin",
                 }
@@ -30,6 +53,7 @@ async def get_current_user(
                 return {
                     "uid": "dev-user",
                     "email": "user@vibanexus.local",
+                    "email_verified": True,
                     "admin": False,
                     "role": "public_user",
                 }
@@ -37,15 +61,25 @@ async def get_current_user(
 
     try:
         decoded = firebase_service.verify_id_token(token)
-        # Resolve trusted role from token claim or Firestore users/{uid}
         uid = decoded.get("uid")
-        if uid and "role" not in decoded:
+        if uid:
             user_doc = firebase_service.get_document("users", uid)
-            if user_doc and user_doc.get("role"):
-                decoded["role"] = user_doc["role"]
+            if user_doc:
+                if user_doc.get("account_status") in ("suspended", "disabled"):
+                    raise ForbiddenError("Your account has been suspended or disabled.")
+                if "role" not in decoded and user_doc.get("role"):
+                    decoded["role"] = user_doc["role"]
         return decoded
+    except ForbiddenError:
+        raise
     except Exception as exc:
         raise UnauthorizedError(f"Invalid or expired authentication token: {exc}")
+
+
+async def require_authenticated_user(
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return user
 
 
 async def require_admin(

@@ -13,6 +13,11 @@ class DownloadVerificationResult(BaseModel):
     message: str
 
 
+class ManualVerificationRequest(BaseModel):
+    status: str = "verified"
+    notes: str = "Verified manually by administrator."
+
+
 class FileUploadResult(BaseModel):
     filename: str
     storage_path: str
@@ -26,6 +31,11 @@ class AdminAnalyticsSummary(BaseModel):
     active_sources: int
     total_resources: int
     verified_resources: int
+    published_resources: int = 0
+    pending_resources: int = 0
+    expired_resources: int = 0
     unreachable_resources: int
     resources_by_category: Dict[str, int]
     resources_by_format: Dict[str, int]
+    resources_by_state: Dict[str, int] = {}
+    resources_by_source: Dict[str, int] = {}

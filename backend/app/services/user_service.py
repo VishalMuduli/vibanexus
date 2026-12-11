@@ -1,13 +1,21 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 from uuid import uuid4
-from app.core.exceptions import NotFoundError
-from app.models.user import SavedResource, UserProfile, UserProfileUpdate, UserRole
+from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.logging import logger
+from app.models.user import (
+    RoleAuditLog,
+    SavedResource,
+    UserProfile,
+    UserProfileUpdate,
+    UserRole,
+)
 from app.services.catalogue_service import catalogue_service
 from app.services.firebase_service import firebase_service
 
 USERS_COLLECTION = "users"
 SAVED_COLLECTION = "saved_resources"
+AUDIT_COLLECTION = "role_audit_logs"
 
 
 class UserService:
@@ -15,8 +23,11 @@ class UserService:
         uid = auth_user["uid"]
         existing = firebase_service.get_document(USERS_COLLECTION, uid)
         now = datetime.now(timezone.utc).isoformat()
+        verified = bool(auth_user.get("email_verified", False))
+
         if existing:
             existing["last_login"] = now
+            existing["email_verified"] = verified
             firebase_service.set_document(USERS_COLLECTION, uid, existing)
             return UserProfile(**existing)
 
@@ -31,6 +42,7 @@ class UserService:
             profile_image=auth_user.get("picture"),
             role=UserRole(role_str),
             account_status="active",
+            email_verified=verified,
             created_at=now,
             updated_at=now,
             last_login=now,
@@ -41,13 +53,57 @@ class UserService:
     def update_profile(self, auth_user: Dict[str, Any], payload: UserProfileUpdate) -> UserProfile:
         profile = self.get_or_create_profile(auth_user).model_dump(mode="json")
         updates = payload.model_dump(mode="json", exclude_unset=True)
-        # Never allow users to overwrite role or account_status
-        updates.pop("role", None)
-        updates.pop("account_status", None)
+        # Never allow users to overwrite protected fields
+        for protected in ("uid", "role", "account_status", "email_verified", "created_at"):
+            updates.pop(protected, None)
         profile.update(updates)
         profile["updated_at"] = datetime.now(timezone.utc).isoformat()
         firebase_service.set_document(USERS_COLLECTION, auth_user["uid"], profile)
         return UserProfile(**profile)
+
+    def list_users(self) -> List[UserProfile]:
+        docs = firebase_service.list_documents(USERS_COLLECTION)
+        return sorted([UserProfile(**d) for d in docs], key=lambda u: u.created_at, reverse=True)
+
+    def assign_user_role(self, target_uid: str, new_role: UserRole, actor_uid: str) -> UserProfile:
+        if target_uid == actor_uid:
+            raise ForbiddenError("Administrators cannot modify their own role.")
+
+        doc = firebase_service.get_document(USERS_COLLECTION, target_uid)
+        if not doc:
+            raise NotFoundError("UserProfile", target_uid)
+
+        prev_role = UserRole(doc.get("role", UserRole.PUBLIC_USER.value))
+        now = datetime.now(timezone.utc).isoformat()
+
+        doc["role"] = new_role.value
+        doc["updated_at"] = now
+        firebase_service.set_document(USERS_COLLECTION, target_uid, doc)
+
+        # Synchronize Firebase custom claims & revoke refresh tokens on role change
+        claims = {
+            "role": new_role.value,
+            "admin": new_role in (UserRole.ADMIN, UserRole.SUPER_ADMIN),
+            "super_admin": new_role == UserRole.SUPER_ADMIN,
+        }
+        firebase_service.set_custom_user_claims(target_uid, claims)
+        firebase_service.revoke_refresh_tokens(target_uid)
+
+        audit = RoleAuditLog(
+            audit_id=f"aud-{uuid4().hex[:12]}",
+            target_uid=target_uid,
+            previous_role=prev_role,
+            new_role=new_role,
+            changed_by_uid=actor_uid,
+            timestamp=now,
+        )
+        firebase_service.set_document(AUDIT_COLLECTION, audit.audit_id, audit.model_dump(mode="json"))
+        logger.info("Role updated for uid=%s from %s to %s by %s", target_uid, prev_role.value, new_role.value, actor_uid)
+        return UserProfile(**doc)
+
+    def list_role_audit_logs(self) -> List[RoleAuditLog]:
+        docs = firebase_service.list_documents(AUDIT_COLLECTION)
+        return sorted([RoleAuditLog(**d) for d in docs], key=lambda a: a.timestamp, reverse=True)
 
     def list_saved_resources(self, uid: str) -> List[SavedResource]:
         docs = firebase_service.list_documents(SAVED_COLLECTION)
@@ -55,12 +111,8 @@ class UserService:
         return sorted(items, key=lambda s: s.created_at, reverse=True)
 
     def save_resource(self, uid: str, resource_id: str) -> SavedResource:
-        # Ensure target resource exists
         catalogue_service.get_resource(resource_id)
-
-        existing = [
-            s for s in self.list_saved_resources(uid) if s.resource_id == resource_id
-        ]
+        existing = [s for s in self.list_saved_resources(uid) if s.resource_id == resource_id]
         if existing:
             return existing[0]
 

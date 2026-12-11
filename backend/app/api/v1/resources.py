@@ -5,7 +5,7 @@ from app.models.resource import (
     CatalogueResource,
     ResourceCategory,
     ResourceFormat,
-    VerificationStatus,
+    ResourceUpdateRecord,
 )
 from app.services.catalogue_service import catalogue_service
 
@@ -21,13 +21,14 @@ async def list_resources(
     state: Optional[str] = Query(default=None),
     district: Optional[str] = Query(default=None),
     department: Optional[str] = Query(default=None),
-    verification_status: Optional[VerificationStatus] = Query(default=None),
+    licence: Optional[str] = Query(default=None),
+    publication_year: Optional[str] = Query(default=None),
     sort_by: str = Query(default="updated_at", pattern="^(title|created_at|updated_at|source_agency)$"),
     sort_order: str = Query(default="desc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ):
-    """Search, filter, sort, and paginate the central public resource catalogue."""
+    """Search, filter, sort, and paginate published & verified public catalogue resources."""
     items, total = catalogue_service.list_resources(
         q=q,
         category=category,
@@ -36,7 +37,9 @@ async def list_resources(
         state=state,
         district=district,
         department=department,
-        verification_status=verification_status,
+        licence=licence,
+        publication_year=publication_year,
+        public_only=True,
         sort_by=sort_by,
         sort_order=sort_order,
         page=page,
@@ -47,13 +50,13 @@ async def list_resources(
 
 @router.get("/featured", response_model=List[CatalogueResource])
 async def get_featured_resources(limit: int = Query(default=6, ge=1, le=24)):
-    """Return featured or verified resources from the central catalogue."""
+    """Return featured published resources from the central catalogue."""
     return catalogue_service.get_featured_resources(limit=limit)
 
 
 @router.get("/recent", response_model=List[CatalogueResource])
 async def get_recent_resources(limit: int = Query(default=6, ge=1, le=24)):
-    """Return most recently added resources from the central catalogue."""
+    """Return most recently published resources from the central catalogue."""
     return catalogue_service.get_recent_resources(limit=limit)
 
 
@@ -74,6 +77,7 @@ async def search_resources(
         state=state,
         district=district,
         file_format=file_format,
+        public_only=True,
         page=page,
         page_size=page_size,
     )
@@ -82,5 +86,12 @@ async def search_resources(
 
 @router.get("/{resource_id}", response_model=CatalogueResource)
 async def get_resource(resource_id: str):
-    """Retrieve full metadata, attribution, and verification status for a resource."""
-    return catalogue_service.get_resource(resource_id)
+    """Retrieve full metadata, attribution, and verification status for a published resource."""
+    return catalogue_service.get_resource(resource_id, public_only=True)
+
+
+@router.get("/{resource_id}/updates", response_model=List[ResourceUpdateRecord])
+async def get_resource_updates(resource_id: str):
+    """Retrieve update history for a published resource."""
+    catalogue_service.get_resource(resource_id, public_only=True)
+    return catalogue_service.get_resource_updates(resource_id)

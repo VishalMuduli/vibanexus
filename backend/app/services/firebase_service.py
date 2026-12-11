@@ -120,7 +120,15 @@ class FirebaseService:
     def verify_id_token(self, token: str) -> Dict[str, Any]:
         if fb_auth is None or not self._initialized:
             raise RuntimeError("Firebase Auth is not initialized.")
-        return fb_auth.verify_id_token(token)
+        return fb_auth.verify_id_token(token, check_revoked=True)
+
+    def set_custom_user_claims(self, uid: str, claims: Dict[str, Any]) -> None:
+        if fb_auth is not None and self._initialized:
+            fb_auth.set_custom_user_claims(uid, claims)
+
+    def revoke_refresh_tokens(self, uid: str) -> None:
+        if fb_auth is not None and self._initialized:
+            fb_auth.revoke_refresh_tokens(uid)
 
     def upload_bytes(self, destination_path: str, data: bytes, content_type: str) -> Optional[str]:
         if self._bucket is None:
