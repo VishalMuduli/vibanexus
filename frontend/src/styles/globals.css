@@ -5,12 +5,12 @@
 @tailwind utilities;
 
 :root {
-  --viba-primary: #0F766E;
-  --viba-secondary: #0D9488;
-  --viba-accent: #14B8A6;
+  --viba-primary: #0095FF;
+  --viba-secondary: #0066FF;
+  --viba-accent: #00C6FF;
   --viba-bg: #FFFFFF;
   --viba-section-bg: #F8FAFC;
-  --viba-hover-bg: #F0FDFA;
+  --viba-hover-bg: #EFF8FF;
   --viba-text-primary: #1E293B;
   --viba-text-secondary: #64748B;
   --viba-border: #E2E8F0;

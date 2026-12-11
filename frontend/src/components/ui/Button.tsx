@@ -10,10 +10,10 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
-  primary: 'bg-navy text-white hover:bg-navy-light border border-transparent',
-  secondary: 'bg-teal text-white hover:bg-teal-dark border border-transparent',
-  outline: 'bg-white text-navy border border-surface-border hover:bg-[#F0FDFA] hover:border-teal hover:text-teal-dark',
-  ghost: 'bg-transparent text-ink hover:bg-[#F0FDFA] border border-transparent',
+  primary: 'bg-[#0095FF] text-white hover:bg-[#0066FF] border border-transparent',
+  secondary: 'bg-[#0066FF] text-white hover:bg-[#0052CC] border border-transparent',
+  outline: 'bg-white text-[#1E293B] border border-surface-border hover:bg-[#EFF8FF] hover:border-[#0095FF] hover:text-[#0066FF]',
+  ghost: 'bg-transparent text-ink hover:bg-[#EFF8FF] border border-transparent',
   danger: 'bg-[#DC2626] text-white hover:bg-red-700 border border-transparent',
 };
 
