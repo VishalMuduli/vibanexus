@@ -36,6 +36,7 @@ const ADMIN_ITEMS = [
   { href: '/admin/gis-data', label: 'GIS Data', icon: Layers, superOnly: false },
   { href: '/admin/government-documents', label: 'Gov Documents', icon: FolderTree, superOnly: false },
   { href: '/admin/satellite-data', label: 'Satellite Data', icon: Layers, superOnly: false },
+  { href: '/admin/map-gallery', label: 'Map Gallery', icon: Layers, superOnly: false },
   { href: '/admin/categories', label: 'Categories', icon: FolderTree, superOnly: false },
   { href: '/admin/uploads', label: 'File Management', icon: UploadCloud, superOnly: false },
   { href: '/admin/verification', label: 'Download Verification', icon: CheckCircle2, superOnly: false },

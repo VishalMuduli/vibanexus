@@ -407,3 +407,71 @@ export interface SatelliteImportResult {
   errors: { row_number: number; title?: string | null; reason: string }[];
   preview_items: Record<string, unknown>[];
 }
+
+export interface MapLayoutConfig {
+  page_size: 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Custom';
+  orientation: 'portrait' | 'landscape';
+  title?: string | null;
+  subtitle?: string | null;
+  show_legend: boolean;
+  show_scale_bar: boolean;
+  show_north_arrow: boolean;
+  show_coordinate_grid: boolean;
+  show_attribution: boolean;
+  notes?: string | null;
+  layout_version: string;
+}
+
+export interface MapGalleryRecord {
+  map_id: string;
+  resource_id: string;
+  title: string;
+  description: string;
+  map_category: string;
+  map_type: string;
+  keywords: string[];
+  country: string;
+  state?: string | null;
+  district?: string | null;
+  geographic_coverage?: string | null;
+  bounding_box?: number[] | null;
+  crs?: string | null;
+  epsg_code?: string | null;
+  map_scale?: string | null;
+  layers: { layer_name: string; layer_type: string; visible: boolean; order: number; attribution?: string | null }[];
+  layout_configuration?: MapLayoutConfig | null;
+  preview_geojson?: Record<string, unknown> | null;
+  source_id: string;
+  source_agency: string;
+  official_source_url: string;
+  authorized_download_url?: string | null;
+  available_formats: string[];
+  file_size?: string | null;
+  publication_date?: string | null;
+  licence: string;
+  attribution: string;
+  access_type: string;
+  preview_available: boolean;
+  download_available: boolean;
+  featured: boolean;
+  verification_status: string;
+  publication_status: string;
+  availability_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MapExportRecord {
+  export_id: string;
+  map_id: string;
+  user_id: string;
+  export_format: string;
+  page_size: string;
+  orientation: string;
+  dpi: number;
+  crs?: string | null;
+  status: string;
+  message?: string | null;
+  file_path?: string | null;
+  created_at: string;
+}

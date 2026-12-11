@@ -1,28 +1,12 @@
 import type { Metadata } from 'next';
-import { CataloguePageShell } from '@/components/catalogue/CataloguePageShell';
+import { MapGalleryClient } from '@/components/map-gallery/MapGalleryClient';
 
 export const metadata: Metadata = {
   title: 'Map Gallery | ViBa Nexus',
   description:
-    'Explore thematic maps, regional atlases, and reference cartography from official Indian government portals.',
+    'Explore verified interactive maps, thematic maps, administrative atlases, and GIS map layouts from official geospatial sources.',
 };
 
-const GALLERY_CATEGORIES = [
-  'Thematic Maps',
-  'Administrative Atlases',
-  'Hydrology & Watershed',
-  'Forest & Ecology',
-  'Infrastructure & Transport',
-];
-
 export default function MapGalleryPage() {
-  return (
-    <CataloguePageShell
-      title="Map Gallery"
-      subtitle="Curated thematic maps, atlases, and cartographic previews with verified source attribution."
-      fixedCategory="map_gallery"
-      breadcrumbLabel="Map Gallery"
-      subcategories={GALLERY_CATEGORIES}
-    />
-  );
+  return <MapGalleryClient />;
 }

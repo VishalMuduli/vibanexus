@@ -275,3 +275,17 @@ def test_satellite_data_library_endpoints():
     sat = client.get("/api/v1/satellite-data")
     assert sat.status_code == 200
     assert sat.json()["meta"]["total_items"] == 0
+
+
+def test_map_gallery_endpoints():
+    cats = client.get("/api/v1/maps/categories")
+    assert cats.status_code == 200
+    assert len(cats.json()) == 7
+
+    # Empty public state before any verified map is published
+    maps_resp = client.get("/api/v1/maps")
+    assert maps_resp.status_code == 200
+    assert maps_resp.json()["meta"]["total_items"] == 0
+
+    # Admin exports list requires auth
+    assert client.get("/api/v1/admin/maps/exports").status_code == 401

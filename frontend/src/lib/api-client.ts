@@ -10,6 +10,9 @@ import type {
   GovernmentDocumentImportResult,
   GovernmentDocumentRecord,
   GovernmentSource,
+  MapExportRecord,
+  MapGalleryRecord,
+  MapLayoutConfig,
   PaginatedResponse,
   ResourceCategory,
   ResourceFormat,
@@ -387,6 +390,28 @@ export const apiClient = {
       request<{ id: string; name: string }[]>('/satellite-data/categories'),
   },
 
+  maps: {
+    list: (params: Record<string, string | number | boolean | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<MapGalleryRecord>>(`/maps${qs ? `?${qs}` : ''}`);
+    },
+    get: (mapId: string) => request<MapGalleryRecord>(`/maps/${mapId}`),
+    requestExport: (
+      mapId: string,
+      payload: { export_format: string; page_size: string; orientation: string; dpi: number },
+      token?: string
+    ) =>
+      request<MapExportRecord>(`/maps/${mapId}/export`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
+
   askGisAssistant: (question: string) =>
     request<{ answer: string; provider_used: string; disclaimer: string }>('/ai/assistant', {
       method: 'POST',
@@ -721,6 +746,43 @@ export const apiClient = {
           body: fd,
         });
       },
+    },
+    maps: {
+      list: (q?: string, token?: string) =>
+        request<PaginatedResponse<MapGalleryRecord>>(
+          `/admin/maps${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+          { token }
+        ),
+      get: (id: string, token?: string) => request<MapGalleryRecord>(`/admin/maps/${id}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<MapGalleryRecord>('/admin/maps', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (id: string, payload: Record<string, unknown>, token?: string) =>
+        request<MapGalleryRecord>(`/admin/maps/${id}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      verify: (id: string, payload: { status: string; notes: string }, token?: string) =>
+        request<MapGalleryRecord>(`/admin/maps/${id}/verify`, {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      publish: (id: string, token?: string) =>
+        request<MapGalleryRecord>(`/admin/maps/${id}/publish`, { method: 'POST', token }),
+      unpublish: (id: string, token?: string) =>
+        request<MapGalleryRecord>(`/admin/maps/${id}/unpublish`, { method: 'POST', token }),
+      saveLayout: (id: string, layout: MapLayoutConfig, token?: string) =>
+        request<MapGalleryRecord>(`/admin/maps/${id}/layouts`, {
+          method: 'POST',
+          token,
+          body: JSON.stringify(layout),
+        }),
+      listExports: (token?: string) => request<MapExportRecord[]>('/admin/maps/exports', { token }),
     },
   },
 };

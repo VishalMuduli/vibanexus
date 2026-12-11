@@ -9,6 +9,7 @@ from app.api.v1 import (
     gis_data,
     government_documents,
     health,
+    maps,
     resources,
     satellite_data,
     search,
@@ -30,6 +31,9 @@ api_router.include_router(government_documents.public_router)
 api_router.include_router(government_documents.admin_router)
 api_router.include_router(satellite_data.public_router)
 api_router.include_router(satellite_data.admin_router)
+api_router.include_router(maps.public_router)
+api_router.include_router(maps.export_router)
+api_router.include_router(maps.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)
