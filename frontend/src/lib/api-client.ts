@@ -23,10 +23,15 @@ import type {
   DataGovInVersionRecord,
   DepartmentRecord,
   DownloadVerificationResult,
+  FileUploadLogRecord,
+  FileValidationReport,
   ForestEnvDashboardStats,
   ForestEnvDatasetRecord,
   ForestEnvVersionRecord,
   GovSourceRecord,
+  ResourceFileRecord,
+  StorageSettingsConfig,
+  StorageSummaryResponse,
   IndiaGisLayerCount,
   MapServiceRecord,
   SourceCategoryRecord,
@@ -1364,5 +1369,60 @@ export const apiClient = {
         token,
         body: JSON.stringify(payload),
       }),
+  },
+
+  adminFiles: {
+    upload: (resourceId: string, file: File, isPrimary = true, crs?: string, token?: string) => {
+      const fd = new FormData();
+      fd.append('resource_id', resourceId);
+      fd.append('is_primary', String(isPrimary));
+      if (crs) fd.append('crs', crs);
+      fd.append('file', file);
+      return request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>('/admin/files/upload', {
+        method: 'POST',
+        token,
+        body: fd,
+      });
+    },
+    list: (params: { resource_id?: string; format?: string; status?: string } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.resource_id) sp.set('resource_id', params.resource_id);
+      if (params.format) sp.set('format', params.format);
+      if (params.status) sp.set('status', params.status);
+      const qs = sp.toString();
+      return request<ResourceFileRecord[]>(`/admin/files${qs ? `?${qs}` : ''}`, { token });
+    },
+    get: (fileId: string, token?: string) => request<ResourceFileRecord>(`/admin/files/${fileId}`, { token }),
+    update: (fileId: string, payload: Record<string, unknown>, token?: string) =>
+      request<ResourceFileRecord>(`/admin/files/${fileId}`, {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    getReport: (fileId: string, token?: string) =>
+      request<FileValidationReport | null>(`/admin/files/${fileId}/validation-report`, { token }),
+    verify: (fileId: string, decision: 'verified' | 'rejected', reason?: string, token?: string) => {
+      const sp = new URLSearchParams({ decision });
+      if (reason) sp.set('reason', reason);
+      return request<ResourceFileRecord>(`/admin/files/${fileId}/verify?${sp.toString()}`, {
+        method: 'POST',
+        token,
+      });
+    },
+    archive: (fileId: string, token?: string) =>
+      request<ResourceFileRecord>(`/admin/files/${fileId}/archive`, { method: 'POST', token }),
+    restore: (fileId: string, token?: string) =>
+      request<ResourceFileRecord>(`/admin/files/${fileId}/restore`, { method: 'POST', token }),
+    listVersions: (fileId: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(`/admin/files/${fileId}/versions`, { token }),
+    getStorageSummary: (token?: string) => request<StorageSummaryResponse>('/admin/files/storage/summary', { token }),
+    getStorageSettings: (token?: string) => request<StorageSettingsConfig>('/admin/files/storage/settings', { token }),
+    updateStorageSettings: (payload: StorageSettingsConfig, token?: string) =>
+      request<StorageSettingsConfig>('/admin/files/storage/settings', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    listHistory: (token?: string) => request<FileUploadLogRecord[]>('/admin/files/history', { token }),
   },
 };

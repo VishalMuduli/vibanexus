@@ -871,3 +871,69 @@ def test_subscription_kyc_duplicate_prevention_and_daily_quota_limits():
         assert False, "Expired subscription should be blocked"
     except HTTPException as exc:
         assert exc.status_code == 403
+
+
+def test_file_upload_magic_bytes_zip_security_and_storage_summary():
+    import io
+    import zipfile
+
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Create a resource to attach files to
+    r = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Test Storage Resource",
+            "description": "Resource for file upload validation.",
+            "category": "gis_data",
+            "source_id": "src-soi",
+            "source_agency": "Survey of India",
+            "original_url": "https://www.surveyofindia.gov.in/test-file",
+            "file_format": "SHP",
+            "licence": "SOI Terms",
+        },
+    )
+    assert r.status_code == 201
+    rid = r.json()["id"]
+
+    # Executable files must be rejected
+    bad = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid},
+        files={"file": ("malware.exe", b"MZ\x90\x00", "application/octet-stream")},
+    )
+    assert bad.status_code == 400
+
+    # Valid Shapefile ZIP package passes validation and computes SHA-256
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as zf:
+        zf.writestr("odisha.shp", b"shp-bytes")
+        zf.writestr("odisha.shx", b"shx-bytes")
+        zf.writestr("odisha.dbf", b"dbf-bytes")
+    zbuf.seek(0)
+
+    good = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid, "is_primary": "true"},
+        files={"file": ("odisha_shp.zip", zbuf.read(), "application/zip")},
+    )
+    assert good.status_code == 201
+    file_rec = good.json()["file"]
+    report = good.json()["validation_report"]
+    assert report["is_valid"] is True
+    assert report["details"]["archive_type"] == "shapefile_package"
+    assert file_rec["malware_scan_status"] == "not_configured"
+
+    # Verify file and check storage summary
+    assert client.post(
+        f"/api/v1/admin/files/{file_rec['file_id']}/verify?decision=verified",
+        headers=admin_headers,
+    ).status_code == 200
+
+    summary = client.get("/api/v1/admin/files/storage/summary", headers=admin_headers)
+    assert summary.status_code == 200
+    assert summary.json()["total_files"] >= 1
+    assert len(client.get("/api/v1/admin/files/history", headers=admin_headers).json()) >= 2

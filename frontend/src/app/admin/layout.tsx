@@ -43,7 +43,7 @@ const ADMIN_ITEMS = [
   { href: '/admin/map-preview-settings', label: 'Map Preview', icon: Settings, superOnly: false },
   { href: '/admin/administrative-boundaries', label: 'India Boundaries', icon: Globe, superOnly: false },
   { href: '/admin/categories', label: 'Categories', icon: FolderTree, superOnly: false },
-  { href: '/admin/uploads', label: 'File Management', icon: UploadCloud, superOnly: false },
+  { href: '/admin/files', label: 'File Management', icon: UploadCloud, superOnly: false },
   { href: '/admin/verification', label: 'Download Verification', icon: CheckCircle2, superOnly: false },
   { href: '/admin/gis', label: 'GIS Services', icon: Layers, superOnly: false },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, superOnly: false },

@@ -1188,3 +1188,71 @@ export interface UserDashboardSummary {
   payments: PaymentTransactionRecord[];
   notifications: Array<{ notification_id: string; message: string; created_at: string }>;
 }
+
+export interface StorageSettingsConfig {
+  max_file_size_mb: number;
+  max_files_per_operation: number;
+  max_zip_expansion_mb: number;
+  max_zip_entries: number;
+  allowed_extensions: string[];
+}
+
+export interface ResourceFileRecord {
+  file_id: string;
+  resource_id: string;
+  original_filename: string;
+  stored_filename: string;
+  file_extension: string;
+  detected_format: string;
+  mime_type: string;
+  file_size_bytes: number;
+  checksum_sha256: string;
+  storage_provider: string;
+  storage_path: string;
+  is_primary: boolean;
+  crs?: string | null;
+  validation_status: string;
+  verification_status: string;
+  availability_status: string;
+  malware_scan_status: string;
+  rejection_reason?: string | null;
+  uploaded_by: string;
+  uploaded_at: string;
+  updated_at: string;
+}
+
+export interface FileValidationReport {
+  report_id: string;
+  file_id: string;
+  is_valid: boolean;
+  detected_format: string;
+  details: Record<string, unknown>;
+  warnings: string[];
+  errors: string[];
+  validated_at: string;
+}
+
+export interface FileUploadLogRecord {
+  upload_id: string;
+  file_id?: string | null;
+  resource_id: string;
+  original_filename: string;
+  uploaded_by: string;
+  upload_result: string;
+  validation_result?: string | null;
+  storage_path?: string | null;
+  file_size_bytes: number;
+  checksum_sha256?: string | null;
+  error_details?: string | null;
+  timestamp: string;
+}
+
+export interface StorageSummaryResponse {
+  total_files: number;
+  total_bytes: number;
+  by_format: Record<string, number>;
+  archived_files: number;
+  missing_files: number;
+  unverified_files: number;
+  storage_provider: string;
+}

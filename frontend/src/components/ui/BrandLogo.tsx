@@ -8,8 +8,8 @@ interface BrandLogoProps {
 
 const SIZE_MAP = {
   sm: 32,
-  md: 38,
-  lg: 48,
+  md: 40,
+  lg: 52,
 };
 
 export function BrandLogo({ compact = false, size = 'md', showTagline = false }: BrandLogoProps) {
@@ -20,59 +20,25 @@ export function BrandLogo({ compact = false, size = 'md', showTagline = false }:
       <svg
         width={px}
         height={px}
-        viewBox="0 0 40 40"
+        viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
         className="shrink-0"
       >
-        <rect
-          x="0.75"
-          y="0.75"
-          width="38.5"
-          height="38.5"
-          rx="8"
-          fill="#FFFFFF"
-          stroke="#E2E8F0"
-          strokeWidth="1.5"
-        />
-        {/* Geographical globe network rings */}
-        <circle
-          cx="20"
-          cy="20"
-          r="14"
-          stroke="#0F9D92"
-          strokeWidth="1.5"
-          strokeDasharray="3 2"
-        />
-        <ellipse
-          cx="20"
-          cy="20"
-          rx="7.5"
-          ry="14"
-          stroke="#0F9D92"
-          strokeWidth="1.15"
-          opacity="0.5"
-        />
-        <line x1="6" y1="20" x2="34" y2="20" stroke="#0F9D92" strokeWidth="1.15" opacity="0.5" />
-
-        {/* Distinctive VB Monogram */}
+        <defs>
+          <linearGradient id="vbLogoGradient" x1="45" y1="22" x2="84" y2="74" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#00C6FF" />
+            <stop offset="55%" stopColor="#0095FF" />
+            <stop offset="100%" stopColor="#0066FF" />
+          </linearGradient>
+        </defs>
+        <polygon points="14,24 27.5,24 44.5,73 32.5,73" fill="#173B65" />
+        <polygon points="34.5,24 41.5,24 56.5,73 50.5,73" fill="#173B65" />
         <path
-          d="M10.5 13L15.2 26.5L19.8 13"
-          stroke="#173B65"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          d="M44.5 24H50.5L60.2 55.5L70.5 24H76.5C83.5 24 87.5 28.8 87.5 35.5C87.5 41.2 84.2 45.4 79.2 47.4C84.8 49.4 88.2 54.4 88.2 60.8C88.2 68.5 82.5 73 74.2 73H59.5L44.5 24Z"
+          fill="url(#vbLogoGradient)"
         />
-        <path
-          d="M22.2 13V26.5H26.4C28.5 26.5 29.8 25.2 29.8 23.3C29.8 21.7 28.8 20.5 27.1 20.1C28.4 19.7 29.2 18.7 29.2 17.2C29.2 15.1 27.8 13 25.9 13H22.2Z"
-          stroke="#173B65"
-          strokeWidth="2.3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* GIS coordinate node */}
-        <circle cx="31.5" cy="10.5" r="2.2" fill="#0F9D92" />
       </svg>
 
       {!compact ? (

@@ -1,0 +1,437 @@
+from datetime import datetime, timezone
+import hashlib
+import io
+import json
+import re
+from typing import Any, Dict, List, Optional
+from uuid import uuid4
+import zipfile
+
+from fastapi import HTTPException, UploadFile, status
+
+from app.models.file_storage import (
+    FileAvailabilityStatus,
+    FileUploadLogRecord,
+    FileValidationReport,
+    FileValidationStatus,
+    FileVerificationStatus,
+    ResourceFileRecord,
+    ResourceFileUpdate,
+    StorageSettingsConfig,
+    StorageSummaryResponse,
+)
+from app.models.resource import CatalogueResourceUpdate
+from app.services.catalogue_service import catalogue_service
+from app.services.firebase_service import firebase_service
+
+try:
+    from shapely.geometry import shape
+except ImportError:  # pragma: no cover
+    shape = None
+
+FILES_COL = "resource_files"
+REPORTS_COL = "file_validation_reports"
+LOGS_COL = "file_upload_logs"
+SETTINGS_COL = "storage_settings"
+VERSIONS_COL = "resource_versions"
+GLOBAL_DOC = "global"
+
+BLOCKED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", ".vbs", ".js", ".py", ".php"}
+
+_BYTES_CACHE: Dict[str, bytes] = {}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _safe_filename(name: str) -> str:
+    base = name.replace("\\", "/").split("/")[-1]
+    clean = re.sub(r"[^a-zA-Z0-9._-]", "_", base).strip("._")
+    return clean[:120] or "upload_file"
+
+
+def _detect_magic_format(ext: str, content: bytes) -> str:
+    if content.startswith(b"%PDF-"):
+        return "PDF"
+    if content.startswith(b"II*\x00") or content.startswith(b"MM\x00*"):
+        return "GEOTIFF"
+    if content.startswith(b"PK\x03\x04"):
+        if ext == ".kmz":
+            return "KMZ"
+        if ext in (".docx", ".xlsx"):
+            return ext.lstrip(".").upper()
+        return "ZIP"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "PNG"
+    if content.startswith(b"\xff\xd8\xff"):
+        return "JPEG"
+    if content.startswith(b"SQLite format 3\x00"):
+        return "GPKG"
+    if ext in (".geojson", ".json"):
+        return "GEOJSON"
+    return ext.lstrip(".").upper() or "OTHER"
+
+
+class FileStorageService:
+    def get_settings(self) -> StorageSettingsConfig:
+        doc = firebase_service.get_document(SETTINGS_COL, GLOBAL_DOC)
+        return StorageSettingsConfig(**doc) if doc else StorageSettingsConfig()
+
+    def update_settings(self, payload: StorageSettingsConfig) -> StorageSettingsConfig:
+        firebase_service.set_document(SETTINGS_COL, GLOBAL_DOC, payload.model_dump())
+        return payload
+
+    async def upload_file(
+        self,
+        *,
+        resource_id: str,
+        file: UploadFile,
+        is_primary: bool,
+        crs: Optional[str],
+        actor_uid: str,
+    ) -> Dict[str, Any]:
+        # Validate resource exists
+        catalogue_service.get_resource(resource_id, public_only=False)
+        settings = self.get_settings()
+
+        orig_name = file.filename or "dataset.bin"
+        ext = f".{orig_name.rsplit('.', 1)[-1].lower()}" if "." in orig_name else ""
+        if ext in BLOCKED_EXTENSIONS or (settings.allowed_extensions and ext not in settings.allowed_extensions):
+            self._log_upload(resource_id, orig_name, actor_uid, "failed", error=f"Disallowed file extension: {ext}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"File extension '{ext}' is not permitted.",
+            )
+
+        content = await file.read()
+        if not content:
+            self._log_upload(resource_id, orig_name, actor_uid, "failed", error="Empty file")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+
+        max_bytes = settings.max_file_size_mb * 1024 * 1024
+        if len(content) > max_bytes:
+            self._log_upload(resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"File exceeds configured limit of {settings.max_file_size_mb} MB.",
+            )
+
+        checksum = hashlib.sha256(content).hexdigest()
+        file_id = f"fil_{uuid4().hex[:12]}"
+        safe_name = _safe_filename(orig_name)
+        stored_name = f"{file_id}_{safe_name}"
+        storage_path = f"resources/{resource_id}/files/{file_id}/{safe_name}"
+        detected_fmt = _detect_magic_format(ext, content)
+
+        uploaded_url = firebase_service.upload_bytes(
+            storage_path, content, content_type=file.content_type or "application/octet-stream"
+        )
+        _BYTES_CACHE[file_id] = content
+
+        now = _now_iso()
+        record = ResourceFileRecord(
+            file_id=file_id,
+            resource_id=resource_id,
+            original_filename=orig_name,
+            stored_filename=stored_name,
+            file_extension=ext,
+            detected_format=detected_fmt,
+            mime_type=file.content_type or "application/octet-stream",
+            file_size_bytes=len(content),
+            checksum_sha256=checksum,
+            storage_provider="firebase_storage" if firebase_service.is_initialized else "local_staging",
+            storage_path=storage_path,
+            is_primary=is_primary,
+            crs=crs,
+            validation_status=FileValidationStatus.VALIDATION_PENDING,
+            verification_status=FileVerificationStatus.VERIFICATION_REQUIRED,
+            availability_status=FileAvailabilityStatus.UPLOADED,
+            malware_scan_status="not_configured",
+            uploaded_by=actor_uid,
+            uploaded_at=now,
+            updated_at=now,
+        )
+        firebase_service.set_document(FILES_COL, file_id, record.model_dump(mode="json"))
+
+        # Validate actual bytes immediately and store report
+        report = self._run_validation(record, content, settings)
+        record.validation_status = FileValidationStatus.VALID if report.is_valid else FileValidationStatus.INVALID
+        record.updated_at = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, record.model_dump(mode="json"))
+
+        # Record version entry
+        vid = f"rver-{uuid4().hex[:10]}"
+        firebase_service.set_document(
+            VERSIONS_COL,
+            vid,
+            {
+                "version_id": vid,
+                "resource_id": resource_id,
+                "file_id": file_id,
+                "version_number": f"v{len(self.list_file_versions(file_id)) + 1}.0",
+                "original_filename": orig_name,
+                "checksum_sha256": checksum,
+                "file_size_bytes": len(content),
+                "change_summary": f"Uploaded {orig_name}",
+                "uploaded_by": actor_uid,
+                "verification_status": "verification_required",
+                "created_at": now,
+            },
+        )
+
+        # Update resource file size / download URL if primary and valid
+        if is_primary and uploaded_url:
+            catalogue_service.update_resource(
+                resource_id,
+                CatalogueResourceUpdate(download_url=uploaded_url, download_available=True),
+                actor_uid=actor_uid,
+            )
+
+        self._log_upload(
+            resource_id,
+            orig_name,
+            actor_uid,
+            "success",
+            file_id=file_id,
+            validation_result=record.validation_status.value,
+            storage_path=storage_path,
+            size_bytes=len(content),
+            checksum=checksum,
+        )
+        return {"file": record, "validation_report": report}
+
+    def _run_validation(
+        self, record: ResourceFileRecord, content: bytes, settings: StorageSettingsConfig
+    ) -> FileValidationReport:
+        errors: List[str] = []
+        warnings: List[str] = ["Malware scanning is not configured; file was not scanned for malware."]
+        details: Dict[str, Any] = {"size_bytes": len(content), "checksum_sha256": record.checksum_sha256}
+        fmt = record.detected_format
+
+        if fmt in ("ZIP", "KMZ"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                    infos = zf.infolist()
+                    if len(infos) > settings.max_zip_entries:
+                        errors.append(f"Archive contains {len(infos)} entries, exceeding max {settings.max_zip_entries}.")
+                    total_uncompressed = sum(i.file_size for i in infos)
+                    if total_uncompressed > settings.max_zip_expansion_mb * 1024 * 1024:
+                        errors.append("Archive expansion size exceeds configured limit.")
+                    names = []
+                    for i in infos:
+                        if i.filename.startswith("/") or ".." in i.filename.replace("\\", "/").split("/"):
+                            errors.append(f"Unsafe archive path detected: {i.filename}")
+                        names.append(i.filename)
+                    details["archive_entries"] = len(names)
+                    lower_names = {n.lower() for n in names}
+                    if any(n.endswith(".shp") for n in lower_names):
+                        details["archive_type"] = "shapefile_package"
+                        has_shx = any(n.endswith(".shx") for n in lower_names)
+                        has_dbf = any(n.endswith(".dbf") for n in lower_names)
+                        has_prj = any(n.endswith(".prj") for n in lower_names)
+                        if not (has_shx and has_dbf):
+                            errors.append("Shapefile ZIP is missing required .shx or .dbf companion files.")
+                        if not has_prj:
+                            warnings.append("Shapefile ZIP has no .prj file; CRS is unknown.")
+                    elif fmt == "KMZ":
+                        if not any(n.endswith(".kml") for n in lower_names):
+                            errors.append("KMZ archive does not contain a .kml document.")
+            except zipfile.BadZipFile:
+                errors.append("Corrupted or invalid ZIP/KMZ archive.")
+        elif fmt == "GEOJSON":
+            try:
+                parsed = json.loads(content.decode("utf-8"))
+                features = parsed.get("features") if parsed.get("type") == "FeatureCollection" else [parsed]
+                details["feature_count"] = len(features) if isinstance(features, list) else 0
+                if shape is not None and isinstance(features, list) and features:
+                    g = features[0].get("geometry") if isinstance(features[0], dict) else None
+                    if g:
+                        s = shape(g)
+                        details["geometry_type"] = g.get("type")
+                        details["bbox"] = [round(v, 6) for v in s.bounds]
+                        if not s.is_valid:
+                            errors.append("GeoJSON geometry failed Shapely topological validity check.")
+            except Exception as exc:
+                errors.append(f"Invalid GeoJSON: {exc}")
+        elif fmt == "PDF":
+            if not content.startswith(b"%PDF-"):
+                errors.append("File does not have a valid %PDF- signature.")
+            elif b"/Encrypt" in content[:4096]:
+                warnings.append("PDF appears encrypted or password-protected.")
+        elif fmt == "GEOTIFF":
+            if not (content.startswith(b"II*\x00") or content.startswith(b"MM\x00*")):
+                errors.append("Invalid TIFF/GeoTIFF header signature.")
+            if not record.crs:
+                warnings.append("CRS not verified from GeoTIFF metadata; verify projection manually.")
+
+        report = FileValidationReport(
+            report_id=f"rep_{uuid4().hex[:10]}",
+            file_id=record.file_id,
+            is_valid=len(errors) == 0,
+            detected_format=fmt,
+            details=details,
+            warnings=warnings,
+            errors=errors,
+            validated_at=_now_iso(),
+        )
+        firebase_service.set_document(REPORTS_COL, record.file_id, report.model_dump())
+        return report
+
+    def list_files(
+        self,
+        *,
+        resource_id: Optional[str] = None,
+        fmt: Optional[str] = None,
+        status_filter: Optional[str] = None,
+    ) -> List[ResourceFileRecord]:
+        docs = firebase_service.list_documents(FILES_COL)
+        if resource_id:
+            docs = [d for d in docs if d.get("resource_id") == resource_id]
+        if fmt:
+            docs = [d for d in docs if str(d.get("detected_format", "")).upper() == fmt.strip().upper()]
+        if status_filter:
+            docs = [
+                d for d in docs
+                if d.get("verification_status") == status_filter or d.get("availability_status") == status_filter
+            ]
+        docs.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
+        return [ResourceFileRecord(**d) for d in docs]
+
+    def get_file(self, file_id: str) -> ResourceFileRecord:
+        doc = firebase_service.get_document(FILES_COL, file_id)
+        if not doc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File record not found.")
+        return ResourceFileRecord(**doc)
+
+    def get_validation_report(self, file_id: str) -> Optional[FileValidationReport]:
+        self.get_file(file_id)
+        doc = firebase_service.get_document(REPORTS_COL, file_id)
+        return FileValidationReport(**doc) if doc else None
+
+    def update_file(self, file_id: str, payload: ResourceFileUpdate) -> ResourceFileRecord:
+        existing = self.get_file(file_id).model_dump(mode="json")
+        existing.update(payload.model_dump(exclude_unset=True, mode="json"))
+        existing["updated_at"] = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, existing)
+        return ResourceFileRecord(**existing)
+
+    def validate_file(self, file_id: str) -> FileValidationReport:
+        rec = self.get_file(file_id)
+        content = _BYTES_CACHE.get(file_id)
+        if not content:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="File bytes are not cached in memory for re-validation.",
+            )
+        report = self._run_validation(rec, content, self.get_settings())
+        doc = rec.model_dump(mode="json")
+        doc["validation_status"] = FileValidationStatus.VALID.value if report.is_valid else FileValidationStatus.INVALID.value
+        doc["updated_at"] = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, doc)
+        return report
+
+    def verify_file(self, file_id: str, decision: str, reason: Optional[str], actor_uid: str) -> ResourceFileRecord:
+        doc = self.get_file(file_id).model_dump(mode="json")
+        if decision == "verified":
+            if doc.get("validation_status") != FileValidationStatus.VALID.value:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File must pass validation before verification.")
+            doc["verification_status"] = FileVerificationStatus.VERIFIED.value
+            doc["availability_status"] = FileAvailabilityStatus.AVAILABLE.value
+            doc["rejection_reason"] = None
+        else:
+            doc["verification_status"] = FileVerificationStatus.REJECTED.value
+            doc["rejection_reason"] = reason or "Rejected during review."
+        doc["updated_at"] = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, doc)
+        return ResourceFileRecord(**doc)
+
+    def archive_file(self, file_id: str) -> ResourceFileRecord:
+        doc = self.get_file(file_id).model_dump(mode="json")
+        res = catalogue_service.get_resource(doc["resource_id"], public_only=False)
+        if res.resource_status.value == "published" and doc.get("is_primary"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot archive primary file of a published resource. Unpublish or attach a replacement first.",
+            )
+        doc["availability_status"] = FileAvailabilityStatus.ARCHIVED.value
+        doc["updated_at"] = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, doc)
+        return ResourceFileRecord(**doc)
+
+    def restore_file(self, file_id: str) -> ResourceFileRecord:
+        doc = self.get_file(file_id).model_dump(mode="json")
+        doc["availability_status"] = FileAvailabilityStatus.AVAILABLE.value
+        doc["updated_at"] = _now_iso()
+        firebase_service.set_document(FILES_COL, file_id, doc)
+        return ResourceFileRecord(**doc)
+
+    def list_file_versions(self, file_id: str) -> List[Dict[str, Any]]:
+        docs = [d for d in firebase_service.list_documents(VERSIONS_COL) if d.get("file_id") == file_id]
+        docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)
+        return docs
+
+    def list_upload_logs(self) -> List[FileUploadLogRecord]:
+        docs = firebase_service.list_documents(LOGS_COL)
+        docs.sort(key=lambda d: str(d.get("timestamp", "")), reverse=True)
+        return [FileUploadLogRecord(**d) for d in docs]
+
+    def get_storage_summary(self) -> StorageSummaryResponse:
+        files = self.list_files()
+        by_fmt: Dict[str, int] = {}
+        total_bytes = 0
+        archived = 0
+        missing = 0
+        unverified = 0
+        for f in files:
+            total_bytes += f.file_size_bytes
+            by_fmt[f.detected_format] = by_fmt.get(f.detected_format, 0) + 1
+            if f.availability_status == FileAvailabilityStatus.ARCHIVED:
+                archived += 1
+            if f.availability_status == FileAvailabilityStatus.MISSING:
+                missing += 1
+            if f.verification_status != FileVerificationStatus.VERIFIED:
+                unverified += 1
+        return StorageSummaryResponse(
+            total_files=len(files),
+            total_bytes=total_bytes,
+            by_format=by_fmt,
+            archived_files=archived,
+            missing_files=missing,
+            unverified_files=unverified,
+            storage_provider="firebase_storage" if firebase_service.is_initialized else "local_staging",
+        )
+
+    def _log_upload(
+        self,
+        resource_id: str,
+        filename: str,
+        actor_uid: str,
+        result: str,
+        *,
+        file_id: Optional[str] = None,
+        validation_result: Optional[str] = None,
+        storage_path: Optional[str] = None,
+        size_bytes: int = 0,
+        checksum: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        uid = f"ulog_{uuid4().hex[:10]}"
+        rec = FileUploadLogRecord(
+            upload_id=uid,
+            file_id=file_id,
+            resource_id=resource_id,
+            original_filename=filename,
+            uploaded_by=actor_uid,
+            upload_result=result,
+            validation_result=validation_result,
+            storage_path=storage_path,
+            file_size_bytes=size_bytes,
+            checksum_sha256=checksum,
+            error_details=error,
+            timestamp=_now_iso(),
+        )
+        firebase_service.set_document(LOGS_COL, uid, rec.model_dump())
+
+
+file_storage_service = FileStorageService()

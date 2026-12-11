@@ -6,6 +6,7 @@ from app.api.v1 import (
     connectors,
     data_gov_in,
     downloads,
+    files,
     forest_environment,
     gis,
     gis_data,
@@ -52,6 +53,7 @@ api_router.include_router(map_preview.public_router)
 api_router.include_router(map_preview.admin_router)
 api_router.include_router(subscriptions.public_router)
 api_router.include_router(subscriptions.admin_router)
+api_router.include_router(files.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)
