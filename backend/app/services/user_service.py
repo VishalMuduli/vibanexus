@@ -24,10 +24,12 @@ class UserService:
         existing = firebase_service.get_document(USERS_COLLECTION, uid)
         now = datetime.now(timezone.utc).isoformat()
         verified = bool(auth_user.get("email_verified", False))
+        provider = (auth_user.get("firebase") or {}).get("sign_in_provider", "password")
 
         if existing:
             existing["last_login"] = now
             existing["email_verified"] = verified
+            existing["auth_provider"] = provider
             firebase_service.set_document(USERS_COLLECTION, uid, existing)
             return UserProfile(**existing)
 
@@ -40,6 +42,7 @@ class UserService:
             full_name=auth_user.get("name", ""),
             email=auth_user.get("email", ""),
             profile_image=auth_user.get("picture"),
+            auth_provider=provider,
             role=UserRole(role_str),
             account_status="active",
             email_verified=verified,

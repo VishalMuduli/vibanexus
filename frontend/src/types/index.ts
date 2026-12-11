@@ -347,3 +347,63 @@ export interface GovernmentDocumentImportResult {
   errors: { row_number: number; title?: string | null; reason: string }[];
   preview_items: Record<string, unknown>[];
 }
+
+export interface SatelliteProductRecord {
+  resource_id: string;
+  title: string;
+  description: string;
+  product_category: string;
+  product_type: string;
+  keywords: string[];
+  mission_name?: string | null;
+  satellite_name?: string | null;
+  sensor_name?: string | null;
+  sensor_type?: string | null;
+  product_level?: string | null;
+  processing_level?: string | null;
+  scene_id?: string | null;
+  acquisition_date?: string | null;
+  publication_date?: string | null;
+  country: string;
+  state?: string | null;
+  district?: string | null;
+  geographic_coverage?: string | null;
+  bounding_box?: number[] | null;
+  footprint_geojson?: Record<string, unknown> | null;
+  crs?: string | null;
+  epsg_code?: string | null;
+  spatial_resolution?: string | null;
+  raster_dimensions?: string | null;
+  band_count?: number | null;
+  band_information: string[];
+  file_format: string;
+  available_formats: string[];
+  file_size?: string | null;
+  processing_method?: string | null;
+  source_id: string;
+  source_agency: string;
+  official_source_url: string;
+  authorized_download_url?: string | null;
+  service_endpoint?: string | null;
+  licence: string;
+  attribution: string;
+  access_type: string;
+  access_restrictions?: string | null;
+  preview_available: boolean;
+  download_available: boolean;
+  verification_status: string;
+  resource_status: string;
+  availability_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SatelliteImportResult {
+  dry_run: boolean;
+  total_rows: number;
+  valid_count: number;
+  imported_count: number;
+  rejected_count: number;
+  errors: { row_number: number; title?: string | null; reason: string }[];
+  preview_items: Record<string, unknown>[];
+}

@@ -16,6 +16,7 @@ class UserProfile(BaseModel):
     profile_image: Optional[str] = None
     organization: Optional[str] = None
     designation: Optional[str] = None
+    auth_provider: str = "password"
     role: UserRole = UserRole.PUBLIC_USER
     account_status: str = "active"
     email_verified: bool = False

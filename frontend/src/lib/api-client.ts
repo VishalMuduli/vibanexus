@@ -15,6 +15,8 @@ import type {
   ResourceFormat,
   ResourceStatus,
   ResourceUpdateRecord,
+  SatelliteImportResult,
+  SatelliteProductRecord,
   ToposheetImportResult,
   ToposheetRecord,
   VerificationStatus,
@@ -358,6 +360,33 @@ export const apiClient = {
       request<{ id: string; name: string }[]>('/government-documents/categories'),
   },
 
+  satelliteData: {
+    list: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<SatelliteProductRecord>>(
+        `/satellite-data${qs ? `?${qs}` : ''}`
+      );
+    },
+    search: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<SatelliteProductRecord>>(
+        `/satellite-data/search${qs ? `?${qs}` : ''}`
+      );
+    },
+    get: (resourceId: string) =>
+      request<SatelliteProductRecord>(`/satellite-data/${resourceId}`),
+    categories: () =>
+      request<{ id: string; name: string }[]>('/satellite-data/categories'),
+  },
+
   askGisAssistant: (question: string) =>
     request<{ answer: string; provider_used: string; disclaimer: string }>('/ai/assistant', {
       method: 'POST',
@@ -640,6 +669,57 @@ export const apiClient = {
           `/admin/government-documents/import?dry_run=${dryRun}`,
           { method: 'POST', token, body: fd }
         );
+      },
+    },
+    satelliteData: {
+      list: (q?: string, token?: string) =>
+        request<PaginatedResponse<SatelliteProductRecord>>(
+          `/admin/satellite-data${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+          { token }
+        ),
+      get: (id: string, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<SatelliteProductRecord>('/admin/satellite-data', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (id: string, payload: Record<string, unknown>, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      verify: (id: string, payload: { status: string; notes: string }, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}/verify`, {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      checkAvailability: (id: string, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}/availability-check`, {
+          method: 'POST',
+          token,
+        }),
+      publish: (id: string, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}/publish`, {
+          method: 'POST',
+          token,
+        }),
+      unpublish: (id: string, token?: string) =>
+        request<SatelliteProductRecord>(`/admin/satellite-data/${id}/unpublish`, {
+          method: 'POST',
+          token,
+        }),
+      importMetadata: (file: File, dryRun = true, token?: string) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return request<SatelliteImportResult>(`/admin/satellite-data/import?dry_run=${dryRun}`, {
+          method: 'POST',
+          token,
+          body: fd,
+        });
       },
     },
   },

@@ -261,3 +261,17 @@ def test_government_documents_library_endpoints():
     docs = client.get("/api/v1/government-documents")
     assert docs.status_code == 200
     assert docs.json()["meta"]["total_items"] == 0
+
+
+def test_satellite_data_library_endpoints():
+    cats = client.get("/api/v1/satellite-data/categories")
+    assert cats.status_code == 200
+    assert len(cats.json()) == 5
+
+    srcs = client.get("/api/v1/satellite-data/sources")
+    assert srcs.status_code == 200
+
+    # Empty public state before any verified satellite product is published
+    sat = client.get("/api/v1/satellite-data")
+    assert sat.status_code == 200
+    assert sat.json()["meta"]["total_items"] == 0
