@@ -7,12 +7,25 @@ interface IndiaGisMapProps {
   geojsonOverlay?: Record<string, unknown> | null;
   wmsUrl?: string;
   wmsLayers?: string;
+  onMapClick?: (lat: number, lon: number) => void;
+  markerCoords?: { lat: number; lon: number; label?: string } | null;
+  resetSignal?: number;
 }
 
-export function IndiaGisMap({ geojsonOverlay, wmsUrl, wmsLayers }: IndiaGisMapProps) {
+export function IndiaGisMap({
+  geojsonOverlay,
+  wmsUrl,
+  wmsLayers,
+  onMapClick,
+  markerCoords,
+  resetSignal,
+}: IndiaGisMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const overlayLayerRef = useRef<L.Layer | null>(null);
+  const markerRef = useRef<L.CircleMarker | null>(null);
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
   const [coords, setCoords] = useState<{ lat: number; lon: number }>({ lat: 22.5, lon: 79.0 });
 
   useEffect(() => {
@@ -44,6 +57,15 @@ export function IndiaGisMap({ geojsonOverlay, wmsUrl, wmsLayers }: IndiaGisMapPr
           lat: Number(e.latlng.lat.toFixed(4)),
           lon: Number(e.latlng.lng.toFixed(4)),
         });
+      });
+
+      map.on('click', (e: L.LeafletMouseEvent) => {
+        if (onMapClickRef.current) {
+          onMapClickRef.current(
+            Number(e.latlng.lat.toFixed(6)),
+            Number(e.latlng.lng.toFixed(6))
+          );
+        }
       });
 
       mapRef.current = map;
@@ -94,6 +116,39 @@ export function IndiaGisMap({ geojsonOverlay, wmsUrl, wmsLayers }: IndiaGisMapPr
 
     syncOverlays();
   }, [geojsonOverlay, wmsUrl, wmsLayers]);
+
+  useEffect(() => {
+    async function syncMarker() {
+      const map = mapRef.current;
+      if (!map) return;
+      const leaflet = (await import('leaflet')).default;
+      if (markerRef.current) {
+        map.removeLayer(markerRef.current);
+        markerRef.current = null;
+      }
+      if (markerCoords) {
+        const marker = leaflet.circleMarker([markerCoords.lat, markerCoords.lon], {
+          radius: 7,
+          color: '#173B65',
+          fillColor: '#0F9D92',
+          fillOpacity: 0.9,
+          weight: 2,
+        });
+        if (markerCoords.label) {
+          marker.bindPopup(markerCoords.label);
+        }
+        marker.addTo(map);
+        markerRef.current = marker;
+      }
+    }
+    syncMarker();
+  }, [markerCoords]);
+
+  useEffect(() => {
+    if (resetSignal && mapRef.current) {
+      mapRef.current.setView([22.5, 79.0], 5);
+    }
+  }, [resetSignal]);
 
   return (
     <div className="relative h-[520px] w-full overflow-hidden rounded-lg border border-surface-border bg-slate-100">

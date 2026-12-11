@@ -2,8 +2,14 @@ import { env } from './env';
 import { getFirebaseAuth } from './firebase';
 import type {
   AdminAnalyticsSummary,
+  BoundaryHierarchyResponse,
+  BoundaryImportResult,
+  BoundaryRecord,
+  BoundarySummary,
   CatalogueResource,
+  CoordinateLookupResponse,
   DownloadVerificationResult,
+  IndiaGisLayerCount,
   GISDatasetRecord,
   GISImportResult,
   GISInspectionResult,
@@ -783,6 +789,134 @@ export const apiClient = {
           body: JSON.stringify(layout),
         }),
       listExports: (token?: string) => request<MapExportRecord[]>('/admin/maps/exports', { token }),
+    },
+    boundaries: {
+      list: (params: { level?: string; state?: string; district?: string; status?: string; page?: number; page_size?: number } = {}, token?: string) => {
+        const sp = new URLSearchParams();
+        if (params.level) sp.set('level', params.level);
+        if (params.state) sp.set('state', params.state);
+        if (params.district) sp.set('district', params.district);
+        if (params.status) sp.set('status', params.status);
+        if (params.page) sp.set('page', String(params.page));
+        if (params.page_size) sp.set('page_size', String(params.page_size));
+        const qs = sp.toString();
+        return request<PaginatedResponse<BoundarySummary>>(`/admin/administrative-boundaries${qs ? `?${qs}` : ''}`, { token });
+      },
+      get: (id: string, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<BoundaryRecord>('/admin/administrative-boundaries', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (id: string, payload: Record<string, unknown>, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      validate: (id: string, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}/validate`, {
+          method: 'POST',
+          token,
+        }),
+      verify: (id: string, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}/verify`, {
+          method: 'POST',
+          token,
+        }),
+      publish: (id: string, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}/publish`, {
+          method: 'POST',
+          token,
+        }),
+      archive: (id: string, token?: string) =>
+        request<BoundaryRecord>(`/admin/administrative-boundaries/${id}/archive`, {
+          method: 'POST',
+          token,
+        }),
+      importBatch: (payload: Record<string, unknown>, token?: string) =>
+        request<BoundaryImportResult>('/admin/administrative-boundaries/import', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+    },
+  },
+
+  indiaGis: {
+    listStates: (pageSize = 50) =>
+      request<PaginatedResponse<BoundarySummary>>(`/india-gis/states?page_size=${pageSize}`),
+    listDistricts: (params: { state?: string; parent_id?: string; page_size?: number } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.parent_id) sp.set('parent_id', params.parent_id);
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/districts${qs ? `?${qs}` : ''}`);
+    },
+    listSubDistricts: (params: { state?: string; district?: string; parent_id?: string } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.parent_id) sp.set('parent_id', params.parent_id);
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/sub-districts${qs ? `?${qs}` : ''}`);
+    },
+    listBlocks: (params: { state?: string; district?: string; parent_id?: string } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.parent_id) sp.set('parent_id', params.parent_id);
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/blocks${qs ? `?${qs}` : ''}`);
+    },
+    listVillages: (params: { state?: string; district?: string; parent_id?: string } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.parent_id) sp.set('parent_id', params.parent_id);
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/villages${qs ? `?${qs}` : ''}`);
+    },
+    listLocalBodies: (params: { state?: string; district?: string; parent_id?: string } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.parent_id) sp.set('parent_id', params.parent_id);
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/local-bodies${qs ? `?${qs}` : ''}`);
+    },
+    search: (params: { q?: string; level?: string; state?: string; district?: string; pin_code?: string; page?: number; page_size?: number }) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.level) sp.set('level', params.level);
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.pin_code) sp.set('pin_code', params.pin_code);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<BoundarySummary>>(`/india-gis/search${qs ? `?${qs}` : ''}`);
+    },
+    getBoundary: (boundaryId: string) =>
+      request<BoundaryRecord>(`/india-gis/boundaries/${boundaryId}`),
+    getHierarchy: (boundaryId: string) =>
+      request<BoundaryHierarchyResponse>(`/india-gis/hierarchy/${boundaryId}`),
+    lookupCoordinates: (lat: number, lon: number) =>
+      request<CoordinateLookupResponse>(`/india-gis/lookup?lat=${lat}&lon=${lon}`),
+    listLayers: () => request<IndiaGisLayerCount[]>('/india-gis/layers'),
+    listSources: () => request<GovernmentSource[]>('/india-gis/sources'),
+    listAreaResources: (params: { state?: string; district?: string; q?: string; category?: string; page_size?: number }) => {
+      const sp = new URLSearchParams();
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.q) sp.set('q', params.q);
+      if (params.category) sp.set('category', params.category);
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<{ items: CatalogueResource[]; meta: { total_items: number } }>(`/india-gis/resources${qs ? `?${qs}` : ''}`);
     },
   },
 };

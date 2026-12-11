@@ -475,3 +475,112 @@ export interface MapExportRecord {
   file_path?: string | null;
   created_at: string;
 }
+
+export type AdministrativeLevel =
+  | 'country'
+  | 'state'
+  | 'union_territory'
+  | 'district'
+  | 'sub_district'
+  | 'tehsil'
+  | 'taluk'
+  | 'tahasil'
+  | 'block'
+  | 'gram_panchayat'
+  | 'village'
+  | 'municipal_corporation'
+  | 'municipality'
+  | 'nac'
+  | 'census_town'
+  | 'ulb';
+
+export type BoundaryStatus = 'draft' | 'validated' | 'verified' | 'published' | 'archived';
+
+export interface BoundaryValidationReport {
+  is_valid: boolean;
+  geometry_valid: boolean;
+  has_geometry: boolean;
+  crs?: string | null;
+  bbox?: number[] | null;
+  centroid?: number[] | null;
+  area_sq_km?: number | null;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface BoundarySummary {
+  boundary_id: string;
+  name: string;
+  local_name?: string | null;
+  alternative_names: string[];
+  level: AdministrativeLevel;
+  parent_id?: string | null;
+  country: string;
+  state_name?: string | null;
+  state_code?: string | null;
+  district_name?: string | null;
+  district_code?: string | null;
+  sub_district_name?: string | null;
+  block_name?: string | null;
+  gram_panchayat_name?: string | null;
+  official_code?: string | null;
+  pin_codes: string[];
+  source_id?: string | null;
+  source_name?: string | null;
+  source_url?: string | null;
+  department?: string | null;
+  licence?: string | null;
+  attribution?: string | null;
+  crs?: string | null;
+  epsg_code?: number | null;
+  version?: string | null;
+  publication_date?: string | null;
+  bbox?: number[] | null;
+  centroid?: number[] | null;
+  area_sq_km?: number | null;
+  has_geometry: boolean;
+  status: BoundaryStatus;
+  verification_status: string;
+  is_verified: boolean;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  published_at?: string | null;
+  notes?: string | null;
+}
+
+export interface BoundaryRecord extends BoundarySummary {
+  geometry?: Record<string, unknown> | null;
+  validation_report?: BoundaryValidationReport | null;
+}
+
+export interface BoundaryHierarchyResponse {
+  boundary: BoundarySummary;
+  ancestors: BoundarySummary[];
+  children: BoundarySummary[];
+}
+
+export interface BoundaryImportResult {
+  imported_count: number;
+  skipped_count: number;
+  error_count: number;
+  boundary_ids: string[];
+  errors: string[];
+  warnings: string[];
+}
+
+export interface CoordinateLookupResponse {
+  latitude: number;
+  longitude: number;
+  matches: BoundarySummary[];
+  message: string;
+}
+
+export interface IndiaGisLayerCount {
+  level: string;
+  total_records: number;
+  geometry_records: number;
+}

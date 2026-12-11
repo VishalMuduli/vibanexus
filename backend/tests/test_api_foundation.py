@@ -289,3 +289,103 @@ def test_map_gallery_endpoints():
 
     # Admin exports list requires auth
     assert client.get("/api/v1/admin/maps/exports").status_code == 401
+
+
+def test_india_gis_explorer_hierarchy_search_and_lookup():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Empty public state before any verified boundary is published (no fake boundaries)
+    assert client.get("/api/v1/india-gis/states").json()["meta"]["total_items"] == 0
+    assert client.get("/api/v1/india-gis/layers").json() == []
+
+    # Admin boundary creation requires auth
+    assert client.get("/api/v1/admin/administrative-boundaries").status_code == 401
+
+    # Create a state boundary with a valid polygon geometry
+    state_poly = {
+        "type": "Polygon",
+        "coordinates": [[[81.0, 17.5], [87.5, 17.5], [87.5, 22.6], [81.0, 22.6], [81.0, 17.5]]],
+    }
+    state_resp = client.post(
+        "/api/v1/admin/administrative-boundaries",
+        headers=admin_headers,
+        json={
+            "name": "Odisha",
+            "level": "state",
+            "state_name": "Odisha",
+            "official_code": "21",
+            "source_name": "Survey of India",
+            "source_url": "https://www.surveyofindia.gov.in/",
+            "licence": "SOI Open Data Terms",
+            "geometry": state_poly,
+        },
+    )
+    assert state_resp.status_code == 201
+    state_id = state_resp.json()["boundary_id"]
+
+    # Draft boundary must not appear publicly
+    assert client.get("/api/v1/india-gis/states").json()["meta"]["total_items"] == 0
+
+    # Verify and publish state boundary
+    assert client.post(
+        f"/api/v1/admin/administrative-boundaries/{state_id}/verify",
+        headers=admin_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/administrative-boundaries/{state_id}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    # Now state appears in public states & layers
+    states_pub = client.get("/api/v1/india-gis/states")
+    assert states_pub.status_code == 200
+    assert states_pub.json()["meta"]["total_items"] == 1
+
+    # Create, verify, publish child district boundary
+    dist_poly = {
+        "type": "Polygon",
+        "coordinates": [[[83.5, 21.8], [85.2, 21.8], [85.2, 22.5], [83.5, 22.5], [83.5, 21.8]]],
+    }
+    dist_resp = client.post(
+        "/api/v1/admin/administrative-boundaries",
+        headers=admin_headers,
+        json={
+            "name": "Sundargarh",
+            "level": "district",
+            "parent_id": state_id,
+            "state_name": "Odisha",
+            "district_name": "Sundargarh",
+            "official_code": "374",
+            "source_name": "Survey of India",
+            "source_url": "https://www.surveyofindia.gov.in/",
+            "geometry": dist_poly,
+        },
+    )
+    assert dist_resp.status_code == 201
+    dist_id = dist_resp.json()["boundary_id"]
+    assert client.post(
+        f"/api/v1/admin/administrative-boundaries/{dist_id}/verify",
+        headers=admin_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/administrative-boundaries/{dist_id}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    # Hierarchy check: district -> ancestor Odisha; state -> child Sundargarh
+    hier = client.get(f"/api/v1/india-gis/hierarchy/{dist_id}")
+    assert hier.status_code == 200
+    assert len(hier.json()["ancestors"]) == 1
+    assert hier.json()["ancestors"][0]["name"] == "Odisha"
+
+    # Point-in-polygon coordinate lookup inside Sundargarh
+    lookup = client.get("/api/v1/india-gis/lookup?lat=22.1&lon=84.0")
+    assert lookup.status_code == 200
+    names = [m["name"] for m in lookup.json()["matches"]]
+    assert "Odisha" in names
+    assert "Sundargarh" in names
+
+    # Search by name
+    search_resp = client.get("/api/v1/india-gis/search?q=Sundar")
+    assert search_resp.status_code == 200
+    assert search_resp.json()["meta"]["total_items"] == 1
