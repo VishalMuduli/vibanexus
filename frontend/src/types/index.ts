@@ -292,3 +292,58 @@ export interface GISImportResult {
   errors: { row_number: number; title?: string | null; reason: string }[];
   preview_items: Record<string, unknown>[];
 }
+
+export interface GovernmentDocumentRecord {
+  document_id: string;
+  title: string;
+  description: string;
+  document_category: string;
+  document_type: string;
+  document_number?: string | null;
+  subject?: string | null;
+  keywords: string[];
+  language: string;
+  government_level: string;
+  ministry?: string | null;
+  department?: string | null;
+  organization?: string | null;
+  issuing_authority?: string | null;
+  state?: string | null;
+  district?: string | null;
+  publication_date?: string | null;
+  effective_date?: string | null;
+  document_year?: string | null;
+  edition?: string | null;
+  version: string;
+  file_format: string;
+  file_size?: string | null;
+  page_count?: number | null;
+  source_id: string;
+  source_agency: string;
+  original_url: string;
+  authorized_download_url?: string | null;
+  licence: string;
+  access_type: string;
+  access_restrictions?: string | null;
+  preview_available: boolean;
+  download_available: boolean;
+  related_document_ids: string[];
+  superseded_by?: string | null;
+  verification_status: string;
+  resource_status: string;
+  availability_status: string;
+  ocr_status: string;
+  text_extraction_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GovernmentDocumentImportResult {
+  dry_run: boolean;
+  total_rows: number;
+  valid_count: number;
+  imported_count: number;
+  rejected_count: number;
+  errors: { row_number: number; title?: string | null; reason: string }[];
+  preview_items: Record<string, unknown>[];
+}

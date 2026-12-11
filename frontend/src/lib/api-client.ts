@@ -7,6 +7,8 @@ import type {
   GISDatasetRecord,
   GISImportResult,
   GISInspectionResult,
+  GovernmentDocumentImportResult,
+  GovernmentDocumentRecord,
   GovernmentSource,
   PaginatedResponse,
   ResourceCategory,
@@ -337,6 +339,25 @@ export const apiClient = {
       }>(`/gis-data/${resourceId}/preview`),
   },
 
+  governmentDocuments: {
+    list: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<GovernmentDocumentRecord>>(
+        `/government-documents${qs ? `?${qs}` : ''}`
+      );
+    },
+    get: (documentId: string) =>
+      request<GovernmentDocumentRecord>(`/government-documents/${documentId}`),
+    related: (documentId: string) =>
+      request<GovernmentDocumentRecord[]>(`/government-documents/${documentId}/related`),
+    categories: () =>
+      request<{ id: string; name: string }[]>('/government-documents/categories'),
+  },
+
   askGisAssistant: (question: string) =>
     request<{ answer: string; provider_used: string; disclaimer: string }>('/ai/assistant', {
       method: 'POST',
@@ -564,6 +585,61 @@ export const apiClient = {
           token,
           body: fd,
         });
+      },
+    },
+    governmentDocuments: {
+      list: (q?: string, token?: string) =>
+        request<PaginatedResponse<GovernmentDocumentRecord>>(
+          `/admin/government-documents${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+          { token }
+        ),
+      get: (id: string, token?: string) =>
+        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<GovernmentDocumentRecord>('/admin/government-documents', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (id: string, payload: Record<string, unknown>, token?: string) =>
+        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      verify: (id: string, payload: { status: string; notes: string }, token?: string) =>
+        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/verify`, {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      process: (id: string, token?: string) =>
+        request<{ ocr_status: string; text_extraction_status: string; message: string }>(
+          `/admin/government-documents/${id}/process`,
+          { method: 'POST', token }
+        ),
+      checkAvailability: (id: string, token?: string) =>
+        request<GovernmentDocumentRecord>(
+          `/admin/government-documents/${id}/availability-check`,
+          { method: 'POST', token }
+        ),
+      publish: (id: string, token?: string) =>
+        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/publish`, {
+          method: 'POST',
+          token,
+        }),
+      unpublish: (id: string, token?: string) =>
+        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/unpublish`, {
+          method: 'POST',
+          token,
+        }),
+      importMetadata: (file: File, dryRun = true, token?: string) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return request<GovernmentDocumentImportResult>(
+          `/admin/government-documents/import?dry_run=${dryRun}`,
+          { method: 'POST', token, body: fd }
+        );
       },
     },
   },

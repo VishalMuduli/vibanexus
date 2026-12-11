@@ -7,6 +7,7 @@ from app.api.v1 import (
     downloads,
     gis,
     gis_data,
+    government_documents,
     health,
     resources,
     search,
@@ -24,6 +25,8 @@ api_router.include_router(toposheets.public_router)
 api_router.include_router(toposheets.admin_router)
 api_router.include_router(gis_data.public_router)
 api_router.include_router(gis_data.admin_router)
+api_router.include_router(government_documents.public_router)
+api_router.include_router(government_documents.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)

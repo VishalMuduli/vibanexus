@@ -247,3 +247,17 @@ def test_gis_data_library_endpoints_and_format_detection():
     # Empty public state before any verified dataset is published
     resp = client.get("/api/v1/gis-data")
     assert resp.status_code == 200
+
+
+def test_government_documents_library_endpoints():
+    cats = client.get("/api/v1/government-documents/categories")
+    assert cats.status_code == 200
+    assert len(cats.json()) == 9
+
+    depts = client.get("/api/v1/government-documents/departments")
+    assert depts.status_code == 200
+
+    # Empty public state before any verified document is published
+    docs = client.get("/api/v1/government-documents")
+    assert docs.status_code == 200
+    assert docs.json()["meta"]["total_items"] == 0
