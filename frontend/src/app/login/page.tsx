@@ -37,7 +37,7 @@ function LoginForm() {
     setError(null);
     const auth = getFirebaseAuth();
     if (!auth) {
-      setError('Firebase Web SDK is not configured in .env.local.');
+      setError('Firebase Web SDK is not configured. Set NEXT_PUBLIC_FIREBASE_* environment variables in .env.local (local) or Vercel Project Settings (production).');
       return;
     }
 
@@ -78,7 +78,7 @@ function LoginForm() {
     setError(null);
     const auth = getFirebaseAuth();
     if (!auth) {
-      setError('Firebase Web SDK is not configured in .env.local.');
+      setError('Firebase Web SDK is not configured. Set NEXT_PUBLIC_FIREBASE_* environment variables in .env.local (local) or Vercel Project Settings (production).');
       return;
     }
     setLoading(true);
@@ -123,7 +123,7 @@ function LoginForm() {
 
         {!firebaseReady ? (
           <div className="mt-5 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            Firebase Web credentials are not set in <code className="font-mono">.env.local</code>.
+            Firebase Web credentials are not configured. Add <code className="font-mono">NEXT_PUBLIC_FIREBASE_*</code> in <code className="font-mono">frontend/.env.local</code> (local) or Vercel Project Settings &rarr; Environment Variables (production), then restart/redeploy.
           </div>
         ) : null}
 

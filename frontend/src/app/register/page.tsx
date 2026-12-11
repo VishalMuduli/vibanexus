@@ -139,7 +139,7 @@ export default function RegisterPage() {
 
         {!firebaseReady ? (
           <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            Firebase Web credentials are not configured in <code className="font-mono">.env.local</code>.
+            Firebase Web credentials are not configured. Add <code className="font-mono">NEXT_PUBLIC_FIREBASE_*</code> in <code className="font-mono">frontend/.env.local</code> (local) or Vercel Project Settings &rarr; Environment Variables (production), then restart/redeploy.
           </div>
         ) : null}
 
