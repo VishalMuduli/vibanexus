@@ -2,14 +2,21 @@ import { env } from './env';
 import { getFirebaseAuth } from './firebase';
 import type {
   AdminAnalyticsSummary,
+  ApiConfigRecord,
   BoundaryHierarchyResponse,
   BoundaryImportResult,
   BoundaryRecord,
   BoundarySummary,
   CatalogueResource,
+  ConnectorDashboardStats,
   CoordinateLookupResponse,
+  DepartmentRecord,
   DownloadVerificationResult,
+  GovSourceRecord,
   IndiaGisLayerCount,
+  MapServiceRecord,
+  SyncHistoryRecord,
+  WebsiteRecord,
   GISDatasetRecord,
   GISImportResult,
   GISInspectionResult,
@@ -918,5 +925,72 @@ export const apiClient = {
       const qs = sp.toString();
       return request<{ items: CatalogueResource[]; meta: { total_items: number } }>(`/india-gis/resources${qs ? `?${qs}` : ''}`);
     },
+  },
+
+  governmentDirectory: {
+    listSources: (params: { q?: string; government_level?: string; state?: string; category?: string } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.government_level) sp.set('government_level', params.government_level);
+      if (params.state) sp.set('state', params.state);
+      if (params.category) sp.set('category', params.category);
+      const qs = sp.toString();
+      return request<GovSourceRecord[]>(`/government-sources${qs ? `?${qs}` : ''}`);
+    },
+    getSource: (sourceId: string) => request<GovSourceRecord>(`/government-sources/${sourceId}`),
+    getSourceResources: (sourceId: string) => request<CatalogueResource[]>(`/government-sources/${sourceId}/resources`),
+    listDepartments: () => request<DepartmentRecord[]>('/government-departments'),
+    listWebsites: () => request<WebsiteRecord[]>('/government-websites'),
+    listMapServices: (sourceId?: string) =>
+      request<MapServiceRecord[]>(`/government-map-services${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`),
+    listApis: (sourceId?: string) =>
+      request<ApiConfigRecord[]>(`/government-apis${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`),
+  },
+
+  adminConnectors: {
+    getStats: (token?: string) => request<ConnectorDashboardStats>('/admin/government-connectors/stats', { token }),
+    listDepartments: (token?: string) => request<DepartmentRecord[]>('/admin/government-departments', { token }),
+    createDepartment: (payload: Record<string, unknown>, token?: string) =>
+      request<DepartmentRecord>('/admin/government-departments', { method: 'POST', token, body: JSON.stringify(payload) }),
+    updateDepartment: (id: string, payload: Record<string, unknown>, token?: string) =>
+      request<DepartmentRecord>(`/admin/government-departments/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
+    listWebsites: (token?: string) => request<WebsiteRecord[]>('/admin/government-websites', { token }),
+    createWebsite: (payload: Record<string, unknown>, token?: string) =>
+      request<WebsiteRecord>('/admin/government-websites', { method: 'POST', token, body: JSON.stringify(payload) }),
+    verifyWebsite: (id: string, token?: string) =>
+      request<WebsiteRecord>(`/admin/government-websites/${id}/verify`, { method: 'POST', token }),
+    listSources: (token?: string) => request<GovSourceRecord[]>('/admin/government-sources', { token }),
+    createSource: (payload: Record<string, unknown>, token?: string) =>
+      request<GovSourceRecord>('/admin/government-sources', { method: 'POST', token, body: JSON.stringify(payload) }),
+    verifySource: (id: string, token?: string) =>
+      request<GovSourceRecord>(`/admin/government-sources/${id}/verify`, { method: 'POST', token }),
+    publishSource: (id: string, token?: string) =>
+      request<GovSourceRecord>(`/admin/government-sources/${id}/publish`, { method: 'POST', token }),
+    listApis: (token?: string) => request<ApiConfigRecord[]>('/admin/government-api-configs', { token }),
+    createApi: (payload: Record<string, unknown>, token?: string) =>
+      request<ApiConfigRecord>('/admin/government-api-configs', { method: 'POST', token, body: JSON.stringify(payload) }),
+    updateApi: (id: string, payload: Record<string, unknown>, token?: string) =>
+      request<ApiConfigRecord>(`/admin/government-api-configs/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
+    syncApi: (id: string, token?: string) =>
+      request<SyncHistoryRecord>(`/admin/government-api-configs/${id}/sync`, { method: 'POST', token }),
+    listMapServices: (token?: string) => request<MapServiceRecord[]>('/admin/government-map-services', { token }),
+    createMapService: (payload: Record<string, unknown>, token?: string) =>
+      request<MapServiceRecord>('/admin/government-map-services', { method: 'POST', token, body: JSON.stringify(payload) }),
+    inspectMapService: (id: string, token?: string) =>
+      request<MapServiceRecord>(`/admin/government-map-services/${id}/inspect`, { method: 'POST', token }),
+    verifyMapService: (id: string, token?: string) =>
+      request<MapServiceRecord>(`/admin/government-map-services/${id}/verify`, { method: 'POST', token }),
+    createManualResource: (payload: Record<string, unknown>, token?: string) =>
+      request<CatalogueResource>('/admin/government-resources', { method: 'POST', token, body: JSON.stringify(payload) }),
+    uploadResourceFile: (resourceId: string, file: File, token?: string) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return request<CatalogueResource>(`/admin/government-resources/${resourceId}/upload`, {
+        method: 'POST',
+        token,
+        body: fd,
+      });
+    },
+    listSyncHistory: (token?: string) => request<SyncHistoryRecord[]>('/admin/source-sync-history', { token }),
   },
 };

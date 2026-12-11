@@ -7,6 +7,7 @@ from app.api.v1 import (
     downloads,
     gis,
     gis_data,
+    government_connectors,
     government_documents,
     health,
     india_gis,
@@ -37,6 +38,8 @@ api_router.include_router(maps.export_router)
 api_router.include_router(maps.admin_router)
 api_router.include_router(india_gis.public_router)
 api_router.include_router(india_gis.admin_router)
+api_router.include_router(government_connectors.public_router)
+api_router.include_router(government_connectors.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)

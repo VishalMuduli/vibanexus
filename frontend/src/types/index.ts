@@ -584,3 +584,169 @@ export interface IndiaGisLayerCount {
   total_records: number;
   geometry_records: number;
 }
+
+export type GovernmentLevel = 'central' | 'state' | 'district' | 'local';
+export type ConnectorStatus =
+  | 'draft'
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected'
+  | 'unavailable'
+  | 'restricted'
+  | 'outdated'
+  | 'archived';
+
+export interface DepartmentRecord {
+  department_id: string;
+  name: string;
+  parent_ministry?: string | null;
+  government_level: GovernmentLevel;
+  country: string;
+  state?: string | null;
+  description?: string | null;
+  official_website?: string | null;
+  contact_info?: string | null;
+  logo_url?: string | null;
+  admin_notes?: string | null;
+  is_active: boolean;
+  status: ConnectorStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebsiteRecord {
+  website_id: string;
+  title: string;
+  department_id?: string | null;
+  department_name: string;
+  official_url: string;
+  category: string;
+  government_level: GovernmentLevel;
+  state_or_coverage?: string | null;
+  description?: string | null;
+  contact_details?: string | null;
+  language: string;
+  access_restrictions?: string | null;
+  admin_remarks?: string | null;
+  status: ConnectorStatus;
+  verification_status: string;
+  is_verified: boolean;
+  is_published: boolean;
+  last_verified_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GovSourceRecord {
+  source_id: string;
+  source_name: string;
+  department_id?: string | null;
+  department_name: string;
+  government_level: GovernmentLevel;
+  state?: string | null;
+  official_website: string;
+  source_url: string;
+  download_url?: string | null;
+  api_endpoint?: string | null;
+  wms_endpoint?: string | null;
+  wmts_endpoint?: string | null;
+  wfs_endpoint?: string | null;
+  description?: string | null;
+  category: string;
+  geographic_coverage: string;
+  available_resource_types: string[];
+  available_formats: string[];
+  access_method: string;
+  authentication_required: boolean;
+  licence?: string | null;
+  usage_restrictions?: string | null;
+  attribution?: string | null;
+  update_frequency?: string | null;
+  admin_notes?: string | null;
+  status: ConnectorStatus;
+  verification_status: string;
+  is_verified: boolean;
+  is_published: boolean;
+  last_verified_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiConfigRecord {
+  api_id: string;
+  api_name: string;
+  source_id?: string | null;
+  department_name: string;
+  documentation_url: string;
+  base_url: string;
+  endpoint_path: string;
+  http_method: string;
+  auth_method: string;
+  has_secret: boolean;
+  response_format: string;
+  rate_limit_notes?: string | null;
+  licence?: string | null;
+  enabled: boolean;
+  approved_for_execution: boolean;
+  approved_for_public_display: boolean;
+  status: ConnectorStatus;
+  last_synced_at?: string | null;
+  admin_notes?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MapServiceRecord {
+  service_id: string;
+  service_name: string;
+  source_id?: string | null;
+  department_name: string;
+  official_source_url: string;
+  service_endpoint: string;
+  service_type: string;
+  service_version?: string | null;
+  layer_identifier: string;
+  layer_title?: string | null;
+  available_crs: string[];
+  default_crs: string;
+  attribution?: string | null;
+  licence?: string | null;
+  authentication_required: boolean;
+  access_restrictions?: string | null;
+  description?: string | null;
+  status: ConnectorStatus;
+  is_verified: boolean;
+  is_published: boolean;
+  capabilities_summary?: Record<string, unknown> | null;
+  last_checked_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SyncHistoryRecord {
+  sync_id: string;
+  target_type: string;
+  target_id: string;
+  source_endpoint?: string | null;
+  status: string;
+  records_received: number;
+  records_accepted: number;
+  records_rejected: number;
+  error_details?: string | null;
+  triggered_by: string;
+  started_at: string;
+  completed_at: string;
+}
+
+export interface ConnectorDashboardStats {
+  total_departments: number;
+  total_websites: number;
+  total_sources: number;
+  total_api_configs: number;
+  total_map_services: number;
+  total_manual_resources: number;
+  pending_verification_count: number;
+  published_resources_count: number;
+  unavailable_or_outdated_count: number;
+  recent_sync_count: number;
+}

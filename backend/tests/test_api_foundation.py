@@ -389,3 +389,63 @@ def test_india_gis_explorer_hierarchy_search_and_lookup():
     search_resp = client.get("/api/v1/india-gis/search?q=Sundar")
     assert search_resp.status_code == 200
     assert search_resp.json()["meta"]["total_items"] == 1
+
+
+def test_government_connectors_manual_workflow_and_ssrf_guard():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Public directory starts empty (no fabricated sources)
+    assert client.get("/api/v1/government-sources").json() == []
+    assert client.get("/api/v1/admin/government-connectors/stats").status_code == 401
+
+    # Admin creates a department, website, and source manually
+    dept = client.post(
+        "/api/v1/admin/government-departments",
+        headers=admin_headers,
+        json={"name": "Department of Science & Technology", "government_level": "central"},
+    )
+    assert dept.status_code == 201
+
+    # SSRF guard blocks localhost URLs
+    bad_web = client.post(
+        "/api/v1/admin/government-websites",
+        headers=admin_headers,
+        json={
+            "title": "Localhost Test",
+            "department_name": "DST",
+            "official_url": "http://127.0.0.1:8080/internal",
+        },
+    )
+    assert bad_web.status_code == 400
+
+    src = client.post(
+        "/api/v1/admin/government-sources",
+        headers=admin_headers,
+        json={
+            "source_name": "Survey of India Official Portal",
+            "department_name": "Department of Science & Technology",
+            "official_website": "https://www.surveyofindia.gov.in",
+            "source_url": "https://onlinemaps.surveyofindia.gov.in",
+            "licence": "SOI Terms",
+        },
+    )
+    assert src.status_code == 201
+    source_id = src.json()["source_id"]
+
+    # Draft source must not be visible publicly
+    assert client.get("/api/v1/government-sources").json() == []
+
+    # Super admin verifies and publishes
+    assert client.post(
+        f"/api/v1/admin/government-sources/{source_id}/verify",
+        headers=admin_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/government-sources/{source_id}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    pub = client.get("/api/v1/government-sources")
+    assert pub.status_code == 200
+    assert len(pub.json()) == 1
+    assert pub.json()[0]["admin_notes"] is None
