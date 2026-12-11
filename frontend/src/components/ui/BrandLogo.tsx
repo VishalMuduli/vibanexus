@@ -28,13 +28,13 @@ export function BrandLogo({ compact = false, size = 'md', showTagline = false }:
       >
         <defs>
           <linearGradient id="vbLogoGradient" x1="45" y1="22" x2="84" y2="74" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#00C6FF" />
-            <stop offset="55%" stopColor="#0095FF" />
-            <stop offset="100%" stopColor="#0066FF" />
+            <stop offset="0%" stopColor="#0F766E" />
+            <stop offset="55%" stopColor="#0D9488" />
+            <stop offset="100%" stopColor="#14B8A6" />
           </linearGradient>
         </defs>
-        <polygon points="14,24 27.5,24 44.5,73 32.5,73" fill="#173B65" />
-        <polygon points="34.5,24 41.5,24 56.5,73 50.5,73" fill="#173B65" />
+        <polygon points="14,24 27.5,24 44.5,73 32.5,73" fill="#1E293B" />
+        <polygon points="34.5,24 41.5,24 56.5,73 50.5,73" fill="#1E293B" />
         <path
           d="M44.5 24H50.5L60.2 55.5L70.5 24H76.5C83.5 24 87.5 28.8 87.5 35.5C87.5 41.2 84.2 45.4 79.2 47.4C84.8 49.4 88.2 54.4 88.2 60.8C88.2 68.5 82.5 73 74.2 73H59.5L44.5 24Z"
           fill="url(#vbLogoGradient)"

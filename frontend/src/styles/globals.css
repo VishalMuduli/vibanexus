@@ -4,6 +4,21 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --viba-primary: #0F766E;
+  --viba-secondary: #0D9488;
+  --viba-accent: #14B8A6;
+  --viba-bg: #FFFFFF;
+  --viba-section-bg: #F8FAFC;
+  --viba-hover-bg: #F0FDFA;
+  --viba-text-primary: #1E293B;
+  --viba-text-secondary: #64748B;
+  --viba-border: #E2E8F0;
+  --viba-success: #15803D;
+  --viba-warning: #D97706;
+  --viba-error: #DC2626;
+}
+
 @layer base {
   html,
   body {

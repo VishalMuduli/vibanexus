@@ -6,18 +6,19 @@ const config: Config = {
     extend: {
       colors: {
         navy: {
-          DEFAULT: '#173B65',
-          light: '#1E4C82',
-          dark: '#102A49',
+          DEFAULT: '#0F766E',
+          light: '#0D9488',
+          dark: '#115E59',
         },
         teal: {
-          DEFAULT: '#0F9D92',
-          light: '#14B8AB',
-          dark: '#0B7A71',
+          DEFAULT: '#0D9488',
+          light: '#14B8A6',
+          dark: '#0F766E',
         },
         surface: {
           DEFAULT: '#FFFFFF',
           muted: '#F8FAFC',
+          hover: '#F0FDFA',
           border: '#E2E8F0',
         },
         ink: {
