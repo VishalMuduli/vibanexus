@@ -56,6 +56,32 @@ export interface SavedResourceItem {
   created_at: string;
 }
 
+export interface AISearchResponse {
+  interpreted_query: string;
+  detected_category?: ResourceCategory | null;
+  detected_location?: string | null;
+  detected_formats: ResourceFormat[];
+  applied_filters: Record<string, unknown>;
+  matching_resources: CatalogueResource[];
+  explanation: string;
+  source_information: string[];
+  provider_used: string;
+}
+
+export interface SearchResponse extends PaginatedResponse<CatalogueResource> {
+  next_cursor?: string | null;
+  search_provider: string;
+}
+
+export interface SearchHistoryItem {
+  search_id: string;
+  user_id: string;
+  search_query: string;
+  category?: string | null;
+  filters: Record<string, unknown>;
+  searched_at: string;
+}
+
 export interface DownloadRecordItem {
   download_id: string;
   user_id?: string | null;
@@ -207,8 +233,48 @@ export const apiClient = {
   getResourceUpdates: (id: string) =>
     request<ResourceUpdateRecord[]>(`/resources/${id}/updates`),
 
+  search: (params: {
+    q?: string;
+    category?: ResourceCategory;
+    state?: string;
+    district?: string;
+    department?: string;
+    source_id?: string;
+    format?: ResourceFormat;
+    licence?: string;
+    publication_year?: string;
+    sort_by?: 'relevance' | 'newest' | 'title';
+    page_size?: number;
+    cursor?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') sp.set(k, String(v));
+    });
+    const qs = sp.toString();
+    return request<SearchResponse>(`/search${qs ? `?${qs}` : ''}`);
+  },
+
+  getSuggestions: (q: string, limit = 8) =>
+    request<string[]>(`/search/suggestions?q=${encodeURIComponent(q)}&limit=${limit}`),
+
+  searchHistory: {
+    list: (token?: string) => request<SearchHistoryItem[]>('/search/history', { token }),
+    save: (
+      payload: { search_query: string; category?: string; filters?: Record<string, unknown> },
+      token?: string
+    ) =>
+      request<SearchHistoryItem>('/search/history', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    clear: (token?: string) =>
+      request<{ cleared: number }>('/search/history', { method: 'DELETE', token }),
+  },
+
   aiSearch: (query: string, limit = 20) =>
-    request<PaginatedResponse<CatalogueResource>>('/ai/search', {
+    request<AISearchResponse>('/ai/search', {
       method: 'POST',
       body: JSON.stringify({ query, limit }),
     }),

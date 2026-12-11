@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Any, Dict, List, Optional
 from app.core.config import get_settings
@@ -51,12 +52,22 @@ class FirebaseService:
 
         settings = get_settings()
         cred_path = settings.credentials_path
+        cred_json = settings.FIREBASE_CREDENTIALS_JSON
         bucket_name = settings.storage_bucket
         has_emulator = bool(settings.FIRESTORE_EMULATOR_HOST or os.getenv("FIRESTORE_EMULATOR_HOST"))
 
         try:
             if not firebase_admin._apps:
-                if cred_path and os.path.exists(cred_path):
+                if cred_json:
+                    cred = credentials.Certificate(json.loads(cred_json))
+                    firebase_admin.initialize_app(
+                        cred,
+                        {
+                            "projectId": settings.FIREBASE_PROJECT_ID,
+                            "storageBucket": bucket_name,
+                        },
+                    )
+                elif cred_path and os.path.exists(cred_path):
                     cred = credentials.Certificate(cred_path)
                     firebase_admin.initialize_app(
                         cred,

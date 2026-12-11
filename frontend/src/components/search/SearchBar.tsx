@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, Sparkles, X } from 'lucide-react';
+import { apiClient } from '@/lib/api-client';
 import { SearchSuggestions } from './SearchSuggestions';
 
 const RECENT_KEY = 'viba_nexus_recent_searches';
@@ -20,20 +21,54 @@ export function SearchBar({
   value,
   onChange,
   onSubmit,
-  placeholder = 'Search toposheets, districts, villages, GIS data, satellite imagery...',
+  placeholder = 'Search toposheets, GIS data, districts, villages, maps and government documents...',
   showSuggestions = true,
   aiEnabled = false,
   onToggleAi,
 }: SearchBarProps) {
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [autocomplete, setAutocomplete] = useState<string[]>([]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(RECENT_KEY);
       if (saved) setRecentSearches(JSON.parse(saved));
     } catch {
-      // Ignore storage errors in restricted environments
+      // Ignore storage errors
     }
+  }, []);
+
+  // Debounced autocomplete suggestions from /api/v1/search/suggestions
+  useEffect(() => {
+    const trimmed = value.trim();
+    if (trimmed.length < 2) {
+      setAutocomplete([]);
+      setActiveIndex(-1);
+      return;
+    }
+    const timer = setTimeout(() => {
+      apiClient
+        .getSuggestions(trimmed, 6)
+        .then((items) => {
+          setAutocomplete(items);
+          setDropdownOpen(items.length > 0);
+        })
+        .catch(() => setAutocomplete([]));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [value]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
   const recordSearch = (term: string) => {
@@ -50,18 +85,40 @@ export function SearchBar({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setDropdownOpen(false);
     recordSearch(value);
     onSubmit(value);
   };
 
-  const handleSuggestionSelect = (term: string) => {
+  const handleSelect = (term: string) => {
     onChange(term);
+    setDropdownOpen(false);
     recordSearch(term);
     onSubmit(term);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setDropdownOpen(false);
+      setActiveIndex(-1);
+      return;
+    }
+    if (!dropdownOpen || autocomplete.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % autocomplete.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev <= 0 ? autocomplete.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && activeIndex >= 0) {
+      e.preventDefault();
+      handleSelect(autocomplete[activeIndex]);
+    }
+  };
+
   return (
-    <div className="w-full">
+    <div ref={containerRef} className="relative w-full">
       <form
         onSubmit={handleFormSubmit}
         role="search"
@@ -73,9 +130,15 @@ export function SearchBar({
           <input
             type="text"
             value={value}
+            onFocus={() => {
+              if (autocomplete.length > 0) setDropdownOpen(true);
+            }}
             onChange={(e) => onChange(e.target.value)}
+            onKeyDown={handleKeyDown}
             placeholder={placeholder}
             aria-label="Search query"
+            aria-autocomplete="list"
+            aria-expanded={dropdownOpen}
             className="w-full rounded-md bg-transparent py-2.5 pl-9 pr-8 text-sm text-ink placeholder:text-ink-muted focus:outline-none"
           />
           {value ? (
@@ -83,6 +146,8 @@ export function SearchBar({
               type="button"
               onClick={() => {
                 onChange('');
+                setAutocomplete([]);
+                setDropdownOpen(false);
                 onSubmit('');
               }}
               aria-label="Clear search"
@@ -119,8 +184,33 @@ export function SearchBar({
         </div>
       </form>
 
+      {/* Autocomplete Suggestions Dropdown */}
+      {dropdownOpen && autocomplete.length > 0 ? (
+        <ul
+          role="listbox"
+          className="absolute z-40 mt-1 w-full rounded-lg border border-surface-border bg-white py-1 shadow-md"
+        >
+          {autocomplete.map((item, idx) => (
+            <li key={item}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={idx === activeIndex}
+                onClick={() => handleSelect(item)}
+                className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm ${
+                  idx === activeIndex ? 'bg-surface-muted text-teal-dark' : 'text-ink hover:bg-surface-muted'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5 text-ink-muted" />
+                {item}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       {showSuggestions ? (
-        <SearchSuggestions recentSearches={recentSearches} onSelect={handleSuggestionSelect} />
+        <SearchSuggestions recentSearches={recentSearches} onSelect={handleSelect} />
       ) : null}
     </div>
   );

@@ -104,21 +104,29 @@ export function ResourceCatalogueView({
     try {
       const effectiveCategory = fixedCategory || (category as ResourceCategory) || undefined;
       const combinedQuery = [query.trim(), stateFilter.trim()].filter(Boolean).join(' ');
-      const res =
-        useAi && combinedQuery.length >= 2
-          ? await apiClient.aiSearch(combinedQuery, 20)
-          : await apiClient.listResources({
-              q: combinedQuery || undefined,
-              category: effectiveCategory,
-              file_format: (selectedFormat as ResourceFormat) || undefined,
-              source_id: selectedSource || undefined,
-              sort_by: sortBy,
-              sort_order: sortBy === 'title' ? 'asc' : 'desc',
-              page,
-              page_size: 12,
-            });
-      setResources(res.items);
-      setMeta(res.meta);
+      if (useAi && combinedQuery.length >= 2) {
+        const aiRes = await apiClient.aiSearch(combinedQuery, 20);
+        setResources(aiRes.matching_resources);
+        setMeta({
+          page: 1,
+          page_size: 20,
+          total_items: aiRes.matching_resources.length,
+          total_pages: 1,
+        });
+      } else {
+        const res = await apiClient.listResources({
+          q: combinedQuery || undefined,
+          category: effectiveCategory,
+          file_format: (selectedFormat as ResourceFormat) || undefined,
+          source_id: selectedSource || undefined,
+          sort_by: sortBy,
+          sort_order: sortBy === 'title' ? 'asc' : 'desc',
+          page,
+          page_size: 12,
+        });
+        setResources(res.items);
+        setMeta(res.meta);
+      }
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : 'Unable to reach ViBa Nexus API.';
       setError(msg);

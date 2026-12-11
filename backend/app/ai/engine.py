@@ -1,22 +1,28 @@
 import re
-from typing import List
+from typing import Dict, List, Optional
 from app.ai.provider import get_llm_provider
 from app.models.ai import (
     AIClassifyRequest,
     AIClassifyResponse,
+    AISearchRequest,
+    AISearchResponse,
     GISAssistantRequest,
     GISAssistantResponse,
     QueryUnderstanding,
 )
 from app.models.resource import ResourceCategory, ResourceFormat
-
+from app.services.search_service import search_service
 
 CATEGORY_KEYWORDS = {
-    ResourceCategory.TOPOSHEET: ["toposheet", "topo", "1:50000", "1:25000", "osm", "open series map", "soi"],
-    ResourceCategory.SATELLITE_DATA: ["satellite", "dem", "srtm", "cartosat", "resourcesat", "lulc", "ndvi", "imagery"],
-    ResourceCategory.GOVERNMENT_DOCUMENT: ["report", "policy", "gazette", "pdf", "manual", "guideline", "isfr"],
+    ResourceCategory.TOPOSHEET: ["toposheet", "topographic", "topo", "1:50000", "1:25000", "osm", "open series map", "soi"],
+    ResourceCategory.SATELLITE_DATA: ["satellite", "cartosat", "resourcesat", "landsat", "sentinel", "imagery"],
+    ResourceCategory.DEM: ["dem", "digital elevation", "elevation", "srtm", "terrain"],
+    ResourceCategory.ADMINISTRATIVE_BOUNDARIES: ["boundary", "boundaries", "district boundary", "village boundary", "state boundary"],
+    ResourceCategory.FOREST_LAND_USE: ["forest", "lulc", "land use", "land cover", "isfr"],
+    ResourceCategory.WATER_RESOURCES: ["river", "watershed", "water", "wris", "basin"],
+    ResourceCategory.GOVERNMENT_DOCUMENT: ["report", "policy", "gazette", "pdf", "manual", "guideline", "circular"],
     ResourceCategory.MAP_GALLERY: ["atlas", "wall map", "thematic map", "gallery", "poster"],
-    ResourceCategory.GIS_DATA: ["shapefile", "geojson", "kml", "kmz", "wms", "wmts", "boundary", "watershed", "vector"],
+    ResourceCategory.GIS_DATA: ["shapefile", "geojson", "kml", "kmz", "wms", "wmts", "vector", "gis"],
 }
 
 FORMAT_KEYWORDS = {
@@ -27,16 +33,43 @@ FORMAT_KEYWORDS = {
     ResourceFormat.WMS: ["wms"],
     ResourceFormat.WMTS: ["wmts"],
     ResourceFormat.GEOTIFF: ["geotiff", "tiff", "tif"],
-    ResourceFormat.DEM: ["dem", "elevation"],
+    ResourceFormat.DEM: ["dem"],
     ResourceFormat.PDF: ["pdf"],
     ResourceFormat.CSV: ["csv"],
 }
 
+KNOWN_LOCATIONS = [
+    "Odisha",
+    "Sundargarh",
+    "Rourkela",
+    "Khordha",
+    "Cuttack",
+    "Maharashtra",
+    "Karnataka",
+    "Tamil Nadu",
+    "Gujarat",
+    "Rajasthan",
+    "Uttar Pradesh",
+    "West Bengal",
+    "Assam",
+    "Kerala",
+    "India",
+]
+
+STOPWORDS = {"find", "show", "download", "available", "data", "for", "the", "and", "with", "all", "covering", "selected"}
+
 
 class AIEngine:
-    def understand_query(self, query: str) -> QueryUnderstanding:
+    def _extract_location(self, query: str, fallback_scope: Optional[str] = None) -> Optional[str]:
         lower = query.lower()
-        tokens = [t for t in re.findall(r"[a-z0-9:/-]+", lower) if len(t) > 2]
+        for loc in KNOWN_LOCATIONS:
+            if loc.lower() in lower:
+                return loc
+        return fallback_scope
+
+    def understand_query(self, query: str, geographic_scope: Optional[str] = None) -> QueryUnderstanding:
+        lower = query.lower()
+        tokens = [t for t in re.findall(r"[a-z0-9:/-]+", lower) if len(t) > 2 and t not in STOPWORDS]
 
         inferred_categories: List[ResourceCategory] = []
         for cat, kws in CATEGORY_KEYWORDS.items():
@@ -48,14 +81,74 @@ class AIEngine:
             if any(kw in lower for kw in kws):
                 inferred_formats.append(fmt)
 
+        region = self._extract_location(query, geographic_scope)
+
         return QueryUnderstanding(
             original_query=query,
             keywords=tokens[:10],
             inferred_categories=inferred_categories,
             inferred_formats=inferred_formats,
-            intent_summary=(
-                f"Searching public geospatial catalogue for keywords: {', '.join(tokens[:6]) or query}"
-            ),
+            inferred_region=region,
+            intent_summary=f"Searching public geospatial catalogue for: {', '.join(tokens[:6]) or query}",
+        )
+
+    async def execute_ai_search(self, payload: AISearchRequest) -> AISearchResponse:
+        provider = get_llm_provider()
+        understanding = self.understand_query(payload.query, payload.geographic_scope)
+
+        detected_cat = understanding.inferred_categories[0] if understanding.inferred_categories else None
+        detected_fmts = payload.preferred_formats or understanding.inferred_formats
+        primary_fmt = detected_fmts[0] if len(detected_fmts) == 1 else None
+        location = understanding.inferred_region
+
+        clean_keywords = " ".join(understanding.keywords[:5]) or payload.query
+        items, total, _ = search_service.execute_search(
+            q=clean_keywords,
+            category=detected_cat,
+            state=location if location and location != "India" else None,
+            file_format=primary_fmt,
+            page_size=payload.limit,
+        )
+
+        # Conventional fallback if strict category/location filter yields 0 results
+        if total == 0 and (detected_cat or location or primary_fmt):
+            items, total, _ = search_service.execute_search(
+                q=clean_keywords,
+                page_size=payload.limit,
+            )
+
+        applied_filters: Dict[str, str] = {}
+        if detected_cat:
+            applied_filters["category"] = detected_cat.value
+        if location:
+            applied_filters["location"] = location
+        if primary_fmt:
+            applied_filters["format"] = primary_fmt.value
+
+        sources = sorted({r.source_agency for r in items})
+        if total > 0:
+            explanation = (
+                f"Found {total} verified catalogue resource(s) matching '{clean_keywords}'"
+                + (f" in {location}" if location else "")
+                + ". Results are retrieved exclusively from the Central Resource Catalogue."
+            )
+        else:
+            explanation = (
+                f"No published catalogue resources currently match '{payload.query}'. "
+                "ViBa Nexus does not fabricate datasets. Try broadening your keywords, removing format/location filters, "
+                "or checking the registered official government portals."
+            )
+
+        return AISearchResponse(
+            interpreted_query=clean_keywords,
+            detected_category=detected_cat,
+            detected_location=location,
+            detected_formats=detected_fmts,
+            applied_filters=applied_filters,
+            matching_resources=items,
+            explanation=explanation,
+            source_information=sources,
+            provider_used=provider.provider_name,
         )
 
     async def classify_resource(self, payload: AIClassifyRequest) -> AIClassifyResponse:

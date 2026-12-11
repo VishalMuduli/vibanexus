@@ -120,7 +120,7 @@ export default function HomePage() {
 
   const handleHeroSearch = (q: string) => {
     const trimmed = q.trim();
-    router.push(trimmed ? `/explore?q=${encodeURIComponent(trimmed)}` : '/explore');
+    router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search');
   };
 
   return (

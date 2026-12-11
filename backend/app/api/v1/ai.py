@@ -4,13 +4,11 @@ from app.models.ai import (
     AIClassifyRequest,
     AIClassifyResponse,
     AISearchRequest,
+    AISearchResponse,
     GISAssistantRequest,
     GISAssistantResponse,
     QueryUnderstanding,
 )
-from app.models.common import PaginatedResponse
-from app.models.resource import CatalogueResource
-from app.services.catalogue_service import catalogue_service
 
 router = APIRouter(prefix="/ai", tags=["AI / LLM Engine"])
 
@@ -18,25 +16,13 @@ router = APIRouter(prefix="/ai", tags=["AI / LLM Engine"])
 @router.post("/understand-query", response_model=QueryUnderstanding)
 async def understand_query(payload: AISearchRequest):
     """Extract structured categories, formats, and keywords from a natural-language query."""
-    return ai_engine.understand_query(payload.query)
+    return ai_engine.understand_query(payload.query, payload.geographic_scope)
 
 
-@router.post("/search", response_model=PaginatedResponse[CatalogueResource])
+@router.post("/search", response_model=AISearchResponse)
 async def natural_language_search(payload: AISearchRequest):
-    """Execute natural-language resource search using query understanding + catalogue filters."""
-    understanding = ai_engine.understand_query(payload.query)
-    keyword_query = " ".join(understanding.keywords[:3]) if understanding.keywords else payload.query
-    category = understanding.inferred_categories[0] if len(understanding.inferred_categories) == 1 else None
-    file_format = understanding.inferred_formats[0] if len(understanding.inferred_formats) == 1 else None
-
-    items, total = catalogue_service.list_resources(
-        q=keyword_query,
-        category=category,
-        file_format=file_format,
-        page=1,
-        page_size=payload.limit,
-    )
-    return PaginatedResponse.create(items=items, page=1, page_size=payload.limit, total_items=total)
+    """Execute natural-language AI search against verified catalogue records with conventional fallback."""
+    return await ai_engine.execute_ai_search(payload)
 
 
 @router.post("/classify", response_model=AIClassifyResponse)

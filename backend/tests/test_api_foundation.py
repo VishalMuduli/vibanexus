@@ -156,3 +156,22 @@ def test_categories_featured_recent_and_user_endpoints():
     audit_resp = client.get("/api/v1/admin/audit-logs", headers=admin_headers)
     assert audit_resp.status_code == 200
     assert len(audit_resp.json()) >= 1
+
+
+def test_search_suggestions_history_and_ai_search():
+    s_resp = client.get("/api/v1/search?q=Boundary")
+    assert s_resp.status_code == 200
+    assert "search_provider" in s_resp.json()
+
+    sug_resp = client.get("/api/v1/search/suggestions?q=Od")
+    assert sug_resp.status_code == 200
+    assert any("Odisha" in item for item in sug_resp.json())
+
+    ai_resp = client.post(
+        "/api/v1/ai/search",
+        json={"query": "Find Odisha district boundary shapefiles"},
+    )
+    assert ai_resp.status_code == 200
+    body = ai_resp.json()
+    assert body["detected_location"] == "Odisha"
+    assert "explanation" in body

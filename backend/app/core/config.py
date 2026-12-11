@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # Firebase
     FIREBASE_PROJECT_ID: str = "vibanexus"
     FIREBASE_CREDENTIALS_PATH: str = ""
+    FIREBASE_CREDENTIALS_JSON: str = ""
     GOOGLE_APPLICATION_CREDENTIALS: str = ""
     FIRESTORE_DATABASE_ID: str = "(default)"
     FIREBASE_STORAGE_BUCKET: str = "vibanexus.firebasestorage.app"

@@ -37,7 +37,7 @@ export function Header() {
     const trimmed = globalQuery.trim();
     setSearchOpen(false);
     setMobileOpen(false);
-    router.push(trimmed ? `/explore?q=${encodeURIComponent(trimmed)}` : '/explore');
+    router.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search');
   };
 
   return (

@@ -8,6 +8,7 @@ from app.api.v1 import (
     gis,
     health,
     resources,
+    search,
     sources,
     users,
 )
@@ -17,6 +18,7 @@ api_router.include_router(health.router)
 api_router.include_router(sources.router)
 api_router.include_router(categories.router)
 api_router.include_router(resources.router)
+api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)
 api_router.include_router(connectors.router)

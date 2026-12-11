@@ -1,11 +1,14 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
-from app.models.resource import ResourceCategory, ResourceFormat
+from app.models.resource import CatalogueResource, ResourceCategory, ResourceFormat
 
 
 class AISearchRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=500)
     limit: int = Field(default=10, ge=1, le=50)
+    conversation_context: Optional[str] = None
+    preferred_formats: List[ResourceFormat] = Field(default_factory=list)
+    geographic_scope: Optional[str] = None
 
 
 class QueryUnderstanding(BaseModel):
@@ -15,6 +18,18 @@ class QueryUnderstanding(BaseModel):
     inferred_formats: List[ResourceFormat] = Field(default_factory=list)
     inferred_region: Optional[str] = None
     intent_summary: str
+
+
+class AISearchResponse(BaseModel):
+    interpreted_query: str
+    detected_category: Optional[ResourceCategory] = None
+    detected_location: Optional[str] = None
+    detected_formats: List[ResourceFormat] = Field(default_factory=list)
+    applied_filters: Dict[str, Any] = Field(default_factory=dict)
+    matching_resources: List[CatalogueResource] = Field(default_factory=list)
+    explanation: str
+    source_information: List[str] = Field(default_factory=list)
+    provider_used: str = "fallback"
 
 
 class AIClassifyRequest(BaseModel):
