@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ViBa Nexus
 
 Centralized public GIS, mapping, and government geospatial resource discovery platform.
@@ -37,3 +38,6 @@ Web application available at `http://localhost:3000`.
 cd backend
 pytest
 ```
+=======
+# vibanexus
+>>>>>>> origin/main
