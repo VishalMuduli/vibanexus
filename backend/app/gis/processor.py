@@ -44,6 +44,57 @@ class GISProcessor:
             },
         )
 
+    def detect_format_from_bytes(self, filename: str, data: bytes) -> str:
+        """Detect actual GIS format from file content/magic bytes rather than filename alone."""
+        if data[:4] in (b"II*\x00", b"MM\x00*"):
+            return "GEOTIFF"
+        if data[:15] == b"SQLite format 3":
+            return "GPKG"
+        if data[:4] == b"PK\x03\x04":
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                    names = [n.lower() for n in zf.namelist()]
+                    if any(n.endswith(".kml") for n in names):
+                        return "KMZ"
+                    if any(n.endswith(".shp") for n in names):
+                        return "SHP"
+            except Exception:
+                return "OTHER"
+        head = data[:512].lstrip()
+        if head.startswith(b"{"):
+            try:
+                parsed = json.loads(data.decode("utf-8"))
+                if isinstance(parsed, dict) and parsed.get("type") in (
+                    "FeatureCollection",
+                    "Feature",
+                    "Point",
+                    "Polygon",
+                    "MultiPolygon",
+                    "LineString",
+                ):
+                    return "GEOJSON"
+            except Exception:
+                pass
+        if b"<kml" in head.lower():
+            return "KML"
+        if b"<gml" in head.lower():
+            return "GML"
+        return filename.rsplit(".", 1)[-1].upper() if "." in filename else "OTHER"
+
+    def validate_shapefile_zip(self, data: bytes) -> List[str]:
+        """Verify that a Shapefile ZIP package includes SHP, SHX, DBF, and PRJ without extracting."""
+        warnings: List[str] = []
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = zf.namelist()
+            for n in names:
+                if ".." in n or n.startswith(("/", "\\")):
+                    raise ValueError(f"Unsafe archive entry path detected: {n}")
+            lower_exts = {n.rsplit(".", 1)[-1].lower() for n in names if "." in n}
+            for req in ("shp", "shx", "dbf", "prj"):
+                if req not in lower_exts:
+                    warnings.append(f"Shapefile package is missing recommended .{req} component.")
+        return warnings
+
     def inspect_bytes(self, filename: str, data: bytes) -> GISInspectionResult:
         lower = filename.lower()
         if lower.endswith((".geojson", ".json")):

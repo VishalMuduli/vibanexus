@@ -246,3 +246,49 @@ export interface ToposheetImportResult {
   errors: { row_number: number; sheet_number?: string | null; reason: string }[];
   preview_sheets: Record<string, unknown>[];
 }
+
+export interface GISDatasetRecord {
+  resource_id: string;
+  title: string;
+  description: string;
+  subcategory?: string | null;
+  dataset_type: string;
+  file_format: string;
+  available_formats: string[];
+  keywords: string[];
+  country: string;
+  state?: string | null;
+  district?: string | null;
+  geographic_coverage?: string | null;
+  bounding_box?: number[] | null;
+  crs?: string | null;
+  epsg_code?: string | null;
+  source_id: string;
+  source_agency: string;
+  original_url: string;
+  authorized_download_url?: string | null;
+  file_size?: string | null;
+  publication_date?: string | null;
+  licence: string;
+  access_type: string;
+  access_restrictions?: string | null;
+  preview_available: boolean;
+  download_available: boolean;
+  preview_geojson?: Record<string, unknown> | null;
+  verification_status: string;
+  resource_status: string;
+  availability_status: string;
+  file_validation_status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GISImportResult {
+  dry_run: boolean;
+  total_rows: number;
+  valid_count: number;
+  imported_count: number;
+  rejected_count: number;
+  errors: { row_number: number; title?: string | null; reason: string }[];
+  preview_items: Record<string, unknown>[];
+}

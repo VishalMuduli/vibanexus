@@ -236,3 +236,14 @@ def test_toposheet_lifecycle_spatial_search_and_import():
     assert imp.status_code == 200
     assert imp.json()["valid_count"] == 1
     assert imp.json()["rejected_count"] == 1
+
+
+def test_gis_data_library_endpoints_and_format_detection():
+    from app.gis.processor import gis_processor
+
+    assert gis_processor.detect_format_from_bytes("unknown.bin", b"II*\x00\x08\x00") == "GEOTIFF"
+    assert gis_processor.detect_format_from_bytes("unknown.bin", b"SQLite format 3\x00") == "GPKG"
+
+    # Empty public state before any verified dataset is published
+    resp = client.get("/api/v1/gis-data")
+    assert resp.status_code == 200

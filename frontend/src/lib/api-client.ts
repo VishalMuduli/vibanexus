@@ -4,6 +4,8 @@ import type {
   AdminAnalyticsSummary,
   CatalogueResource,
   DownloadVerificationResult,
+  GISDatasetRecord,
+  GISImportResult,
   GISInspectionResult,
   GovernmentSource,
   PaginatedResponse,
@@ -307,6 +309,34 @@ export const apiClient = {
       }>('/toposheets/coverage'),
   },
 
+  gisData: {
+    list: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<GISDatasetRecord>>(`/gis-data${qs ? `?${qs}` : ''}`);
+    },
+    search: (params: Record<string, string | number | undefined> = {}) => {
+      const sp = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') sp.set(k, String(v));
+      });
+      const qs = sp.toString();
+      return request<PaginatedResponse<GISDatasetRecord>>(`/gis-data/search${qs ? `?${qs}` : ''}`);
+    },
+    get: (resourceId: string) => request<GISDatasetRecord>(`/gis-data/${resourceId}`),
+    preview: (resourceId: string) =>
+      request<{
+        resource_id: string;
+        file_format: string;
+        bounding_box?: number[] | null;
+        preview_geojson?: Record<string, unknown> | null;
+        crs?: string | null;
+      }>(`/gis-data/${resourceId}/preview`),
+  },
+
   askGisAssistant: (question: string) =>
     request<{ answer: string; provider_used: string; disclaimer: string }>('/ai/assistant', {
       method: 'POST',
@@ -487,6 +517,49 @@ export const apiClient = {
         const fd = new FormData();
         fd.append('file', file);
         return request<ToposheetImportResult>(`/admin/toposheets/import?dry_run=${dryRun}`, {
+          method: 'POST',
+          token,
+          body: fd,
+        });
+      },
+    },
+    gisData: {
+      list: (q?: string, token?: string) =>
+        request<PaginatedResponse<GISDatasetRecord>>(
+          `/admin/gis-data${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+          { token }
+        ),
+      get: (id: string, token?: string) => request<GISDatasetRecord>(`/admin/gis-data/${id}`, { token }),
+      create: (payload: Record<string, unknown>, token?: string) =>
+        request<GISDatasetRecord>('/admin/gis-data', {
+          method: 'POST',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      update: (id: string, payload: Record<string, unknown>, token?: string) =>
+        request<GISDatasetRecord>(`/admin/gis-data/${id}`, {
+          method: 'PUT',
+          token,
+          body: JSON.stringify(payload),
+        }),
+      validate: (id: string, token?: string) =>
+        request<{ resource_id: string; valid: boolean; warnings: string[] }>(
+          `/admin/gis-data/${id}/validate`,
+          { method: 'POST', token }
+        ),
+      checkAvailability: (id: string, token?: string) =>
+        request<GISDatasetRecord>(`/admin/gis-data/${id}/availability-check`, {
+          method: 'POST',
+          token,
+        }),
+      publish: (id: string, token?: string) =>
+        request<GISDatasetRecord>(`/admin/gis-data/${id}/publish`, { method: 'POST', token }),
+      unpublish: (id: string, token?: string) =>
+        request<GISDatasetRecord>(`/admin/gis-data/${id}/unpublish`, { method: 'POST', token }),
+      importMetadata: (file: File, dryRun = true, token?: string) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return request<GISImportResult>(`/admin/gis-data/import?dry_run=${dryRun}`, {
           method: 'POST',
           token,
           body: fd,
