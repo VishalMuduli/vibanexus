@@ -7,9 +7,9 @@ interface BrandLogoProps {
 }
 
 const SIZE_MAP = {
-  sm: 32,
-  md: 40,
-  lg: 52,
+  sm: 44,
+  md: 56,
+  lg: 72,
 };
 
 export function BrandLogo({ compact = false, size = 'md', showTagline = false }: BrandLogoProps) {
@@ -19,8 +19,8 @@ export function BrandLogo({ compact = false, size = 'md', showTagline = false }:
     <span className="inline-flex items-center gap-2.5 select-none">
       <svg
         width={px}
-        height={px}
-        viewBox="0 0 100 100"
+        height={Math.round(px * 0.72)}
+        viewBox="13 23 76 51"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
