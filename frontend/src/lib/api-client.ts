@@ -1,4 +1,5 @@
 import { env } from './env';
+import { getFirebaseAuth } from './firebase';
 import type {
   AdminAnalyticsSummary,
   CatalogueResource,
@@ -11,12 +12,57 @@ import type {
   VerificationStatus,
 } from '@/types';
 
+export interface ResourceCategoryItem {
+  category_id: string;
+  category_name: string;
+  slug: string;
+  description: string;
+  parent_category?: string | null;
+  icon: string;
+  is_active: boolean;
+  display_order: number;
+}
+
+export interface UserProfile {
+  uid: string;
+  full_name: string;
+  email: string;
+  profile_image?: string | null;
+  role: 'public_user' | 'admin' | 'super_admin';
+  account_status: string;
+  created_at: string;
+  updated_at: string;
+  last_login?: string | null;
+}
+
+export interface SavedResourceItem {
+  saved_id: string;
+  user_id: string;
+  resource_id: string;
+  created_at: string;
+}
+
+export interface DownloadRecordItem {
+  download_id: string;
+  user_id?: string | null;
+  resource_id: string;
+  file_format: string;
+  download_source: string;
+  download_status: string;
+  timestamp: string;
+}
+
 export class ApiClientError extends Error {
   code: string;
   status: number;
   details?: Record<string, unknown> | null;
 
-  constructor(message: string, code = 'API_ERROR', status = 500, details?: Record<string, unknown> | null) {
+  constructor(
+    message: string,
+    code = 'API_ERROR',
+    status = 500,
+    details?: Record<string, unknown> | null
+  ) {
     super(message);
     this.name = 'ApiClientError';
     this.code = code;
@@ -25,38 +71,74 @@ export class ApiClientError extends Error {
   }
 }
 
+async function resolveAuthToken(explicitToken?: string): Promise<string | undefined> {
+  if (explicitToken) return explicitToken;
+  try {
+    const auth = getFirebaseAuth();
+    if (auth?.currentUser) {
+      return await auth.currentUser.getIdToken();
+    }
+  } catch {
+    // Ignore client auth lookup errors
+  }
+  return undefined;
+}
+
 async function request<T>(
   path: string,
-  options: RequestInit & { token?: string } = {}
+  options: RequestInit & { token?: string; timeoutMs?: number } = {}
 ): Promise<T> {
-  const { token, headers, ...rest } = options;
+  const { token, timeoutMs = 15000, headers, ...rest } = options;
   const url = `${env.apiBaseUrl}${path}`;
 
   const mergedHeaders = new Headers(headers);
   if (!mergedHeaders.has('Content-Type') && !(rest.body instanceof FormData)) {
     mergedHeaders.set('Content-Type', 'application/json');
   }
-  if (token) {
-    mergedHeaders.set('Authorization', `Bearer ${token}`);
+
+  const resolvedToken = await resolveAuthToken(token);
+  if (resolvedToken) {
+    mergedHeaders.set('Authorization', `Bearer ${resolvedToken}`);
   }
 
-  const response = await fetch(url, { ...rest, headers: mergedHeaders });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  try {
+    const response = await fetch(url, {
+      ...rest,
+      headers: mergedHeaders,
+      signal: controller.signal,
+    });
 
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const err = data?.error;
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const err = data?.error;
+      throw new ApiClientError(
+        err?.message || `Request failed with status ${response.status}`,
+        err?.code || 'HTTP_ERROR',
+        response.status,
+        err?.details
+      );
+    }
+    return data as T;
+  } catch (err) {
+    if (err instanceof ApiClientError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiClientError('Request timed out.', 'TIMEOUT', 408);
+    }
     throw new ApiClientError(
-      err?.message || `Request failed with status ${response.status}`,
-      err?.code || 'HTTP_ERROR',
-      response.status,
-      err?.details
+      err instanceof Error ? err.message : 'Network request failed.',
+      'NETWORK_ERROR',
+      0
     );
+  } finally {
+    clearTimeout(timer);
   }
-  return data as T;
 }
 
 export interface ResourceQueryParams {
@@ -64,6 +146,9 @@ export interface ResourceQueryParams {
   category?: ResourceCategory;
   source_id?: string;
   file_format?: ResourceFormat;
+  state?: string;
+  district?: string;
+  department?: string;
   verification_status?: VerificationStatus;
   sort_by?: 'title' | 'created_at' | 'updated_at' | 'source_agency';
   sort_order?: 'asc' | 'desc';
@@ -83,13 +168,25 @@ function toQueryString(params: ResourceQueryParams): string {
 }
 
 export const apiClient = {
-  health: () => request<{ status: string; service: string; firebase_connected: boolean }>('/health'),
+  health: () =>
+    request<{ status: string; service: string; environment?: string; firebase_connected: boolean }>(
+      '/health'
+    ),
+
+  listCategories: (activeOnly = true) =>
+    request<ResourceCategoryItem[]>(`/categories?active_only=${activeOnly}`),
 
   listSources: (activeOnly = false) =>
     request<GovernmentSource[]>(`/sources?active_only=${activeOnly}`),
 
   listResources: (params: ResourceQueryParams = {}) =>
     request<PaginatedResponse<CatalogueResource>>(`/resources${toQueryString(params)}`),
+
+  getFeaturedResources: (limit = 6) =>
+    request<CatalogueResource[]>(`/resources/featured?limit=${limit}`),
+
+  getRecentResources: (limit = 6) =>
+    request<CatalogueResource[]>(`/resources/recent?limit=${limit}`),
 
   getResource: (id: string) => request<CatalogueResource>(`/resources/${id}`),
 
@@ -111,20 +208,61 @@ export const apiClient = {
     return request<GISInspectionResult>('/gis/inspect', { method: 'POST', body: fd });
   },
 
+  users: {
+    getMe: (token?: string) => request<UserProfile>('/users/me', { token }),
+    updateMe: (payload: { full_name?: string; profile_image?: string }, token?: string) =>
+      request<UserProfile>('/users/me', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    listSavedResources: (token?: string) =>
+      request<SavedResourceItem[]>('/users/me/saved-resources', { token }),
+    saveResource: (resourceId: string, token?: string) =>
+      request<SavedResourceItem>('/users/me/saved-resources', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ resource_id: resourceId }),
+      }),
+    removeSavedResource: (resourceId: string, token?: string) =>
+      request<void>(`/users/me/saved-resources/${resourceId}`, {
+        method: 'DELETE',
+        token,
+      }),
+  },
+
+  downloads: {
+    record: (
+      payload: {
+        resource_id: string;
+        file_format: string;
+        download_source: string;
+        download_status: 'initiated' | 'completed' | 'failed';
+      },
+      token?: string
+    ) =>
+      request<DownloadRecordItem>('/downloads/record', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    history: (token?: string) => request<DownloadRecordItem[]>('/downloads/history', { token }),
+  },
+
   admin: {
-    getAnalytics: (token: string) => request<AdminAnalyticsSummary>('/admin/analytics', { token }),
-    verifyResource: (resourceId: string, token: string) =>
+    getAnalytics: (token?: string) => request<AdminAnalyticsSummary>('/admin/analytics', { token }),
+    verifyResource: (resourceId: string, token?: string) =>
       request<DownloadVerificationResult>(`/admin/resources/${resourceId}/verify`, {
         method: 'POST',
         token,
       }),
-    createResource: (payload: Record<string, unknown>, token: string) =>
+    createResource: (payload: Record<string, unknown>, token?: string) =>
       request<CatalogueResource>('/admin/resources', {
         method: 'POST',
         token,
         body: JSON.stringify(payload),
       }),
-    createSource: (payload: Record<string, unknown>, token: string) =>
+    createSource: (payload: Record<string, unknown>, token?: string) =>
       request<GovernmentSource>('/admin/sources', {
         method: 'POST',
         token,

@@ -12,14 +12,20 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "ViBa Nexus"
     APP_ENV: str = "development"
+    API_ENVIRONMENT: str = ""
     APP_DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
+    API_SECRET_KEY: str = "dev-secret-change-in-prod"
     CORS_ORIGINS: str = "http://localhost:3000"
+    CORS_ALLOWED_ORIGINS: str = ""
 
     # Firebase
-    FIREBASE_PROJECT_ID: str = "viba-nexus-dev"
+    FIREBASE_PROJECT_ID: str = "vibanexus"
     FIREBASE_CREDENTIALS_PATH: str = ""
-    FIREBASE_STORAGE_BUCKET: str = "viba-nexus-dev.appspot.com"
+    GOOGLE_APPLICATION_CREDENTIALS: str = ""
+    FIRESTORE_DATABASE_ID: str = "(default)"
+    FIREBASE_STORAGE_BUCKET: str = "vibanexus.firebasestorage.app"
+    STORAGE_BUCKET_NAME: str = ""
     FIRESTORE_EMULATOR_HOST: str = ""
     FIREBASE_AUTH_EMULATOR_HOST: str = ""
 
@@ -37,8 +43,21 @@ class Settings(BaseSettings):
     DATA_GOV_IN_API_KEY: str = ""
 
     @property
+    def environment(self) -> str:
+        return self.API_ENVIRONMENT or self.APP_ENV
+
+    @property
+    def credentials_path(self) -> str:
+        return self.GOOGLE_APPLICATION_CREDENTIALS or self.FIREBASE_CREDENTIALS_PATH
+
+    @property
+    def storage_bucket(self) -> str:
+        return self.STORAGE_BUCKET_NAME or self.FIREBASE_STORAGE_BUCKET
+
+    @property
     def cors_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        raw = self.CORS_ALLOWED_ORIGINS or self.CORS_ORIGINS
+        return [o.strip() for o in raw.split(",") if o.strip()]
 
 
 @lru_cache

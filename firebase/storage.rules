@@ -1,19 +1,59 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
     function isAdmin() {
-      return request.auth != null && request.auth.token.admin == true;
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        request.auth.token.role == 'super_admin'
+      );
     }
 
-    // Publicly hosted official/archived GIS files & previews
-    match /public_resources/{allPaths=**} {
+    function isSafeSize(maxMb) {
+      return request.resource.size <= maxMb * 1024 * 1024;
+    }
+
+    function isNotExecutable() {
+      return !(request.resource.contentType.matches('.*(x-msdownload|x-executable|x-sh|javascript|x-httpd-php).*'));
+    }
+
+    // Approved public geospatial resources, maps, documents, satellite data
+    match /resources/{allPaths=**} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isAdmin() && isSafeSize(100) && isNotExecutable();
+    }
+    match /thumbnails/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isSafeSize(5) && request.resource.contentType.matches('image/.*');
+    }
+    match /maps/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isSafeSize(100) && isNotExecutable();
+    }
+    match /documents/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isSafeSize(50) && isNotExecutable();
+    }
+    match /satellite-data/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isSafeSize(200) && isNotExecutable();
     }
 
-    // Admin staging uploads before verification
+    // User profile images: owner-only write, authenticated read
+    match /user-profiles/{uid}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == uid
+        && isSafeSize(5)
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Admin staging uploads
     match /staging_uploads/{allPaths=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if isAdmin() && isSafeSize(100) && isNotExecutable();
     }
   }
 }

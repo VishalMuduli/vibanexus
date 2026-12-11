@@ -22,7 +22,11 @@ class CatalogueService:
         category: Optional[ResourceCategory] = None,
         source_id: Optional[str] = None,
         file_format: Optional[ResourceFormat] = None,
+        state: Optional[str] = None,
+        district: Optional[str] = None,
+        department: Optional[str] = None,
         verification_status: Optional[VerificationStatus] = None,
+        featured_only: bool = False,
         sort_by: str = "updated_at",
         sort_order: str = "desc",
         page: int = 1,
@@ -41,6 +45,8 @@ class CatalogueService:
                 or needle in r.source_agency.lower()
                 or any(needle in t.lower() for t in r.tags)
                 or (r.state_or_region and needle in r.state_or_region.lower())
+                or (r.state and needle in r.state.lower())
+                or (r.district and needle in r.district.lower())
             ]
 
         if category:
@@ -49,8 +55,29 @@ class CatalogueService:
             items = [r for r in items if r.source_id == source_id]
         if file_format:
             items = [r for r in items if r.file_format == file_format]
+        if state:
+            st = state.strip().lower()
+            items = [
+                r
+                for r in items
+                if (r.state and st in r.state.lower())
+                or (r.state_or_region and st in r.state_or_region.lower())
+            ]
+        if district:
+            dist = district.strip().lower()
+            items = [
+                r
+                for r in items
+                if (r.district and dist in r.district.lower())
+                or (r.state_or_region and dist in r.state_or_region.lower())
+            ]
+        if department:
+            dept = department.strip().lower()
+            items = [r for r in items if dept in r.source_agency.lower()]
         if verification_status:
             items = [r for r in items if r.verification_status == verification_status]
+        if featured_only:
+            items = [r for r in items if r.featured]
 
         reverse = sort_order.lower() != "asc"
         valid_sort_fields = {"title", "created_at", "updated_at", "source_agency"}
@@ -61,6 +88,21 @@ class CatalogueService:
         start = (page - 1) * page_size
         end = start + page_size
         return items[start:end], total
+
+    def get_featured_resources(self, limit: int = 6) -> List[CatalogueResource]:
+        items, _ = self.list_resources(featured_only=True, page=1, page_size=limit)
+        if items:
+            return items
+        fallback, _ = self.list_resources(
+            verification_status=VerificationStatus.VERIFIED, page=1, page_size=limit
+        )
+        return fallback
+
+    def get_recent_resources(self, limit: int = 6) -> List[CatalogueResource]:
+        items, _ = self.list_resources(
+            sort_by="created_at", sort_order="desc", page=1, page_size=limit
+        )
+        return items
 
     def get_resource(self, resource_id: str) -> CatalogueResource:
         doc = firebase_service.get_document(COLLECTION, resource_id)

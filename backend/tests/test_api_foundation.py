@@ -89,3 +89,27 @@ def test_ai_understand_query_and_assistant():
     a_resp = client.post("/api/v1/ai/assistant", json={"question": "What CRS does WGS84 use?"})
     assert a_resp.status_code == 200
     assert a_resp.json()["provider_used"] == "fallback"
+
+
+def test_categories_featured_recent_and_user_endpoints():
+    cat_resp = client.get("/api/v1/categories")
+    assert cat_resp.status_code == 200
+    assert len(cat_resp.json()) >= 5
+
+    feat_resp = client.get("/api/v1/resources/featured")
+    assert feat_resp.status_code == 200
+
+    recent_resp = client.get("/api/v1/resources/recent")
+    assert recent_resp.status_code == 200
+
+    # Private user endpoints require authentication
+    assert client.get("/api/v1/users/me").status_code == 401
+    assert client.get("/api/v1/downloads/history").status_code == 401
+
+    user_headers = {"Authorization": "Bearer dev-user-token"}
+    me_resp = client.get("/api/v1/users/me", headers=user_headers)
+    assert me_resp.status_code == 200
+    assert me_resp.json()["role"] == "public_user"
+
+    # Public user cannot access admin endpoints
+    assert client.get("/api/v1/admin/analytics", headers=user_headers).status_code == 403

@@ -1,10 +1,24 @@
 from fastapi import APIRouter
-from app.api.v1 import admin, ai, connectors, gis, health, resources, sources
+from app.api.v1 import (
+    admin,
+    ai,
+    categories,
+    connectors,
+    downloads,
+    gis,
+    health,
+    resources,
+    sources,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(sources.router)
+api_router.include_router(categories.router)
 api_router.include_router(resources.router)
+api_router.include_router(downloads.router)
+api_router.include_router(users.router)
 api_router.include_router(connectors.router)
 api_router.include_router(gis.router)
 api_router.include_router(ai.router)

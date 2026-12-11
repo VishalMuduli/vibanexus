@@ -77,13 +77,17 @@ class AdminService:
 
     async def upload_file(self, file: UploadFile) -> FileUploadResult:
         settings = get_settings()
+        safe_name = Path(file.filename or "upload.bin").name
+        blocked_ext = {".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi", ".dll", ".js", ".vbs", ".php"}
+        if Path(safe_name).suffix.lower() in blocked_ext:
+            raise ValueError("Executable or script file uploads are strictly prohibited.")
+
         content = await file.read()
         size_bytes = len(content)
         max_bytes = settings.GIS_MAX_UPLOAD_MB * 1024 * 1024
         if size_bytes > max_bytes:
             raise ValueError(f"File exceeds maximum allowed size of {settings.GIS_MAX_UPLOAD_MB} MB.")
 
-        safe_name = Path(file.filename or "upload.bin").name
         storage_path = f"staging_uploads/{uuid4().hex[:8]}_{safe_name}"
         content_type = file.content_type or "application/octet-stream"
 

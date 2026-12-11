@@ -6,28 +6,109 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRole(roleName) {
+      return isAuthenticated() && (
+        request.auth.token.role == roleName ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == roleName)
+      );
+    }
+
     function isAdmin() {
-      return isAuthenticated() && request.auth.token.admin == true;
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        hasRole('admin') ||
+        hasRole('super_admin')
+      );
     }
 
-    // Central Government Sources Registry: publicly readable, admin-only writes
-    match /sources/{sourceId} {
-      allow read: if true;
-      allow write: if isAdmin();
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.super_admin == true ||
+        hasRole('super_admin')
+      );
     }
 
-    // Central Resource Catalogue: publicly readable, admin-only writes
+    // A. users: owners can read/update safe profile fields; cannot self-escalate role
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isSuperAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'public_user';
+      allow update: if (isOwner(uid)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.uid == resource.data.uid)
+        || isSuperAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // B. resources: public read only for verified/published records; admin-only writes
     match /resources/{resourceId} {
+      allow read: if resource.data.verification_status == 'verified' || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // C. government_sources & legacy sources: public read for active sources; admin writes
+    match /government_sources/{sourceId} {
+      allow read: if resource.data.is_active == true || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /sources/{sourceId} {
+      allow read: if resource.data.is_active == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // D. resource_categories: public read for active categories; admin writes
+    match /resource_categories/{categoryId} {
+      allow read: if resource.data.is_active == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // E. resource_downloads: users can read/create their own download records
+    match /resource_downloads/{downloadId} {
+      allow read: if (isAuthenticated() && resource.data.user_id == request.auth.uid) || isAdmin();
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // F. resource_updates: public read, admin-only write
+    match /resource_updates/{updateId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Verification & Sync Audit Logs: admin-only
+    // G. saved_resources: strictly user-owned
+    match /saved_resources/{savedId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow update: if false;
+    }
+
+    // H. search_history: strictly user-owned
+    match /search_history/{searchId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow update: if false;
+    }
+
+    // I. ai_settings & J. system_settings: super_admin only (never public)
+    match /ai_settings/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+    match /system_settings/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // Verification & analytics logs: admin-only
     match /verification_logs/{logId} {
       allow read, write: if isAdmin();
     }
-
-    // Analytics Aggregates: admin-only
     match /analytics/{docId} {
       allow read, write: if isAdmin();
     }

@@ -14,19 +14,19 @@ except ImportError:  # pragma: no cover
     HAS_SHAPELY = False
 
 try:
-    import geopandas as gpd  # noqa: F401
+    import geopandas as gpd  # type: ignore[import-not-found] # noqa: F401
     HAS_GEOPANDAS = True
 except ImportError:  # pragma: no cover
     HAS_GEOPANDAS = False
 
 try:
-    import fiona  # noqa: F401
+    import fiona  # type: ignore[import-not-found] # noqa: F401
     HAS_FIONA = True
 except ImportError:  # pragma: no cover
     HAS_FIONA = False
 
 try:
-    import rasterio  # noqa: F401
+    import rasterio  # type: ignore[import-not-found] # noqa: F401
     HAS_RASTERIO = True
 except ImportError:  # pragma: no cover
     HAS_RASTERIO = False

@@ -57,9 +57,13 @@ class CatalogueResourceBase(BaseModel):
     file_format: ResourceFormat
     licence: str = Field(..., min_length=2, max_length=250)
     tags: List[str] = Field(default_factory=list)
+    subcategory: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
     state_or_region: Optional[str] = None
     spatial_bounds: Optional[SpatialBounds] = None
     crs: Optional[str] = None
+    featured: bool = False
     source_updated_at: Optional[str] = None
 
 

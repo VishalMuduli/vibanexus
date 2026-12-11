@@ -5,17 +5,35 @@ import Link from 'next/link';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { Bookmark, Clock, Download, Settings, User } from 'lucide-react';
 import { getFirebaseAuth } from '@/lib/firebase';
+import { apiClient, type DownloadRecordItem, type SavedResourceItem } from '@/lib/api-client';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Card } from '@/components/ui/Card';
 
 export default function ProfilePage() {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [savedItems, setSavedItems] = useState<SavedResourceItem[]>([]);
+  const [downloadHistory, setDownloadHistory] = useState<DownloadRecordItem[]>([]);
 
   useEffect(() => {
     const auth = getFirebaseAuth();
     if (auth) {
-      const unsub = onAuthStateChanged(auth, (fbUser) => setUser(fbUser));
+      const unsub = onAuthStateChanged(auth, async (fbUser) => {
+        setUser(fbUser);
+        if (fbUser) {
+          try {
+            const token = await fbUser.getIdToken();
+            const [saved, downloads] = await Promise.all([
+              apiClient.users.listSavedResources(token),
+              apiClient.downloads.history(token),
+            ]);
+            setSavedItems(saved);
+            setDownloadHistory(downloads);
+          } catch {
+            // Backend may be offline in static preview
+          }
+        }
+      });
       return () => unsub();
     }
   }, []);
@@ -94,22 +112,44 @@ export default function ProfilePage() {
           <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
             <Bookmark className="h-4 w-4 text-teal" /> Saved Resources
           </h2>
-          <p className="mt-3 text-sm text-ink-muted">
-            No saved resources yet. Browse the{' '}
-            <Link href="/explore" className="font-medium text-teal-dark hover:underline">
-              Resource Catalogue
-            </Link>{' '}
-            to bookmark datasets.
-          </p>
+          {savedItems.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-muted">
+              No saved resources yet. Browse the{' '}
+              <Link href="/explore" className="font-medium text-teal-dark hover:underline">
+                Resource Catalogue
+              </Link>{' '}
+              to bookmark datasets.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {savedItems.map((s) => (
+                <li key={s.saved_id}>
+                  <Link href={`/resource/${s.resource_id}`} className="text-teal-dark hover:underline">
+                    Resource {s.resource_id}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <Card className="p-5">
           <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
             <Download className="h-4 w-4 text-teal" /> Download History & Settings
           </h2>
-          <p className="mt-3 text-sm text-ink-muted">
-            Download tracking and account settings will sync with Firestore once enabled for your account.
-          </p>
+          {downloadHistory.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-muted">
+              No download records yet. Genuine download events are recorded here when authenticated.
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-1.5 text-xs text-ink-muted">
+              {downloadHistory.slice(0, 5).map((d) => (
+                <li key={d.download_id}>
+                  {d.resource_id} ({d.file_format}) — {d.download_status}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="mt-3 flex items-center gap-1.5 text-xs text-ink-muted">
             <Settings className="h-3.5 w-3.5" /> Connected to Firebase Authentication
           </div>

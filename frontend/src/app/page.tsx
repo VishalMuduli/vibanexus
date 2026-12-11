@@ -112,8 +112,8 @@ export default function HomePage() {
       .catch(() => setSources([]));
 
     apiClient
-      .listResources({ page: 1, page_size: 6, sort_by: 'updated_at', sort_order: 'desc' })
-      .then((res) => setFeaturedResources(res.items))
+      .getFeaturedResources(6)
+      .then(setFeaturedResources)
       .catch(() => setFeaturedResources([]))
       .finally(() => setLoadingResources(false));
   }, []);

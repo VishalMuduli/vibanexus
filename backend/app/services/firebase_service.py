@@ -50,7 +50,8 @@ class FirebaseService:
             return
 
         settings = get_settings()
-        cred_path = settings.FIREBASE_CREDENTIALS_PATH
+        cred_path = settings.credentials_path
+        bucket_name = settings.storage_bucket
         has_emulator = bool(settings.FIRESTORE_EMULATOR_HOST or os.getenv("FIRESTORE_EMULATOR_HOST"))
 
         try:
@@ -61,14 +62,14 @@ class FirebaseService:
                         cred,
                         {
                             "projectId": settings.FIREBASE_PROJECT_ID,
-                            "storageBucket": settings.FIREBASE_STORAGE_BUCKET,
+                            "storageBucket": bucket_name,
                         },
                     )
                 elif has_emulator:
                     firebase_admin.initialize_app(
                         options={
                             "projectId": settings.FIREBASE_PROJECT_ID,
-                            "storageBucket": settings.FIREBASE_STORAGE_BUCKET,
+                            "storageBucket": bucket_name,
                         }
                     )
                 else:
@@ -76,7 +77,7 @@ class FirebaseService:
                     return
 
             self._db = firestore.client()
-            if settings.FIREBASE_STORAGE_BUCKET:
+            if bucket_name:
                 self._bucket = storage.bucket()
             self._initialized = True
         except Exception:
