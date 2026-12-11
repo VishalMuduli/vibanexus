@@ -1,7 +1,13 @@
 import { env } from './env';
 import { getFirebaseAuth } from './firebase';
 import type {
+  AdminActivityLogItem,
   AdminAnalyticsSummary,
+  AdminDashboardSummary,
+  AdminGlobalSearchResponse,
+  AdminNotificationItem,
+  AdminPendingTasks,
+  AdminSystemStatus,
   ApiConfigRecord,
   BoundaryHierarchyResponse,
   BoundaryImportResult,
@@ -17,9 +23,16 @@ import type {
   DataGovInVersionRecord,
   DepartmentRecord,
   DownloadVerificationResult,
+  ForestEnvDashboardStats,
+  ForestEnvDatasetRecord,
+  ForestEnvVersionRecord,
   GovSourceRecord,
   IndiaGisLayerCount,
   MapServiceRecord,
+  SourceCategoryRecord,
+  SourceUrlRecord,
+  SourceVerificationRecord,
+  SourceVersionRecord,
   SyncHistoryRecord,
   WebsiteRecord,
   GISDatasetRecord,
@@ -28,14 +41,27 @@ import type {
   GovernmentDocumentImportResult,
   GovernmentDocumentRecord,
   GovernmentSource,
+  KycProfileRecord,
   MapExportRecord,
+  PaymentTransactionRecord,
+  PlanCode,
+  SubscriptionPlanConfig,
+  UserDashboardSummary,
+  UserSubscriptionRecord,
   MapGalleryRecord,
   MapLayoutConfig,
+  MapPreviewBundle,
+  MapPreviewGlobalSettings,
+  MapPreviewMetadata,
+  MapPreviewStyle,
   PaginatedResponse,
   ResourceCategory,
+  ResourceDuplicateReport,
   ResourceFormat,
+  ResourceMetadataCompleteness,
   ResourceStatus,
   ResourceUpdateRecord,
+  ResourceVersionItem,
   SatelliteImportResult,
   SatelliteProductRecord,
   ToposheetImportResult,
@@ -1051,5 +1077,292 @@ export const apiClient = {
       request<DataGovInBulkImportResult>('/admin/data-gov-in/bulk-import', { method: 'POST', token, body: JSON.stringify(payload) }),
     listImportHistory: (token?: string) => request<DataGovInBulkImportResult[]>('/admin/data-gov-in/import-history', { token }),
     listVersions: (id: string, token?: string) => request<DataGovInVersionRecord[]>(`/admin/data-gov-in/datasets/${id}/versions`, { token }),
+  },
+
+  forestEnvironment: {
+    listCategories: () => request<{ key: string; label: string }[]>('/forest-environment/categories'),
+    listStates: () => request<string[]>('/forest-environment/states'),
+    listDistricts: (state?: string) =>
+      request<string[]>(`/forest-environment/districts${state ? `?state=${encodeURIComponent(state)}` : ''}`),
+    listDatasets: (params: { q?: string; environment_category?: string; state?: string; district?: string; forest_division?: string; reference_year?: string; file_format?: string; page?: number; page_size?: number } = {}) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.environment_category) sp.set('environment_category', params.environment_category);
+      if (params.state) sp.set('state', params.state);
+      if (params.district) sp.set('district', params.district);
+      if (params.forest_division) sp.set('forest_division', params.forest_division);
+      if (params.reference_year) sp.set('reference_year', params.reference_year);
+      if (params.file_format) sp.set('file_format', params.file_format);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<ForestEnvDatasetRecord>>(`/forest-environment/datasets${qs ? `?${qs}` : ''}`);
+    },
+    getDataset: (id: string) => request<ForestEnvDatasetRecord>(`/forest-environment/datasets/${id}`),
+    getPreview: (id: string) =>
+      request<{ resource_id: string; format: string; preview_available: boolean; geojson: Record<string, unknown> | null; message: string }>(
+        `/forest-environment/datasets/${id}/preview`
+      ),
+    getVersions: (id: string) => request<ForestEnvVersionRecord[]>(`/forest-environment/datasets/${id}/versions`),
+  },
+
+  adminForestEnvironment: {
+    getStats: (token?: string) => request<ForestEnvDashboardStats>('/admin/forest-environment/stats', { token }),
+    listDatasets: (params: { q?: string; environment_category?: string; state?: string; page?: number; page_size?: number } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.q) sp.set('q', params.q);
+      if (params.environment_category) sp.set('environment_category', params.environment_category);
+      if (params.state) sp.set('state', params.state);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<PaginatedResponse<ForestEnvDatasetRecord>>(`/admin/forest-environment/datasets${qs ? `?${qs}` : ''}`, { token });
+    },
+    getDataset: (id: string, token?: string) => request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}`, { token }),
+    createDataset: (payload: Record<string, unknown>, token?: string) =>
+      request<ForestEnvDatasetRecord>('/admin/forest-environment/datasets', { method: 'POST', token, body: JSON.stringify(payload) }),
+    uploadFile: (id: string, file: File, token?: string) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}/upload`, { method: 'POST', token, body: fd });
+    },
+    validateDataset: (id: string, token?: string) =>
+      request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}/validate`, { method: 'POST', token }),
+    verifyDataset: (id: string, token?: string) =>
+      request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}/verify`, { method: 'POST', token }),
+    publishDataset: (id: string, token?: string) =>
+      request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}/publish`, { method: 'POST', token }),
+    archiveDataset: (id: string, token?: string) =>
+      request<ForestEnvDatasetRecord>(`/admin/forest-environment/datasets/${id}/archive`, { method: 'POST', token }),
+    listVersions: (id: string, token?: string) =>
+      request<ForestEnvVersionRecord[]>(`/admin/forest-environment/datasets/${id}/versions`, { token }),
+  },
+
+  mapPreview: {
+    getSettings: () => request<MapPreviewGlobalSettings>('/map-preview/settings'),
+    getBundle: (resourceId: string) => request<MapPreviewBundle>(`/map-preview/${resourceId}`),
+    getMetadata: (resourceId: string) => request<MapPreviewMetadata>(`/map-preview/${resourceId}/metadata`),
+  },
+
+  adminMapPreview: {
+    getSettings: (token?: string) => request<MapPreviewGlobalSettings>('/admin/map-preview/settings', { token }),
+    updateSettings: (payload: MapPreviewGlobalSettings, token?: string) =>
+      request<MapPreviewGlobalSettings>('/admin/map-preview/settings', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    updateResourceStyle: (resourceId: string, style: MapPreviewStyle, token?: string) =>
+      request<MapPreviewMetadata>(`/admin/map-preview/${resourceId}/settings`, {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(style),
+      }),
+    clearCache: (resourceId: string, token?: string) =>
+      request<{ resource_id: string; status: string }>(`/admin/map-preview/${resourceId}/cache`, {
+        method: 'DELETE',
+        token,
+      }),
+  },
+
+  adminDashboard: {
+    getSummary: (token?: string) => request<AdminDashboardSummary>('/admin/dashboard/summary', { token }),
+    getPendingTasks: (token?: string) => request<AdminPendingTasks>('/admin/dashboard/pending-tasks', { token }),
+    getNotifications: (token?: string) => request<AdminNotificationItem[]>('/admin/dashboard/notifications', { token }),
+    markNotificationRead: (id: string, token?: string) =>
+      request<{ notification_id: string; read: boolean }>(`/admin/dashboard/notifications/${id}/read`, {
+        method: 'POST',
+        token,
+      }),
+    getSystemStatus: (token?: string) => request<AdminSystemStatus>('/admin/dashboard/system-status', { token }),
+    getActivityLogs: (limit = 30, token?: string) =>
+      request<AdminActivityLogItem[]>(`/admin/activity-logs?limit=${limit}`, { token }),
+    search: (q: string, token?: string) =>
+      request<AdminGlobalSearchResponse>(`/admin/search?q=${encodeURIComponent(q)}`, { token }),
+  },
+
+  adminGovSources: {
+    getSource: (sourceId: string, token?: string) =>
+      request<GovSourceRecord>(`/admin/government-sources/${sourceId}`, { token }),
+    updateSource: (sourceId: string, payload: Record<string, unknown>, token?: string) =>
+      request<GovSourceRecord>(`/admin/government-sources/${sourceId}`, {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    patchStatus: (sourceId: string, payload: { status: string; reason?: string }, token?: string) =>
+      request<GovSourceRecord>(`/admin/government-sources/${sourceId}/status`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    reviewSource: (
+      sourceId: string,
+      payload: { decision: string; evidence_notes: string; rejection_reason?: string },
+      token?: string
+    ) =>
+      request<GovSourceRecord>(`/admin/government-sources/${sourceId}/review`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    requestReverification: (sourceId: string, notes = 'Re-verification requested.', token?: string) =>
+      request<GovSourceRecord>(
+        `/admin/government-sources/${sourceId}/request-reverification?notes=${encodeURIComponent(notes)}`,
+        { method: 'POST', token }
+      ),
+    listUrls: (sourceId: string, token?: string) =>
+      request<SourceUrlRecord[]>(`/admin/government-sources/${sourceId}/urls`, { token }),
+    addUrl: (sourceId: string, payload: Record<string, unknown>, token?: string) =>
+      request<SourceUrlRecord>(`/admin/government-sources/${sourceId}/urls`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    deleteUrl: (sourceId: string, urlId: string, token?: string) =>
+      request<{ url_id: string; status: string }>(`/admin/government-sources/${sourceId}/urls/${urlId}`, {
+        method: 'DELETE',
+        token,
+      }),
+    listResources: (sourceId: string, token?: string) =>
+      request<CatalogueResource[]>(`/admin/government-sources/${sourceId}/resources`, { token }),
+    listVerifications: (sourceId?: string, token?: string) =>
+      request<SourceVerificationRecord[]>(
+        `/admin/government-sources/verification${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`,
+        { token }
+      ),
+    listCategories: (token?: string) => request<SourceCategoryRecord[]>('/admin/source-categories', { token }),
+    createCategory: (payload: { name: string; description?: string; is_active?: boolean }, token?: string) =>
+      request<SourceCategoryRecord>('/admin/source-categories', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    deleteCategory: (categoryId: string, token?: string) =>
+      request<{ category_id: string; status: string }>(`/admin/source-categories/${categoryId}`, {
+        method: 'DELETE',
+        token,
+      }),
+    listVersions: (sourceId?: string, token?: string) =>
+      request<SourceVersionRecord[]>(
+        `/admin/source-versions${sourceId ? `?target_id=${encodeURIComponent(sourceId)}` : ''}`,
+        { token }
+      ),
+  },
+
+  adminResourcesExt: {
+    getCompleteness: (resourceId: string, token?: string) =>
+      request<ResourceMetadataCompleteness>(`/admin/resources/${resourceId}/metadata-completeness`, { token }),
+    getMetadataHistory: (resourceId: string, token?: string) =>
+      request<ResourceUpdateRecord[]>(`/admin/resources/${resourceId}/metadata-history`, { token }),
+    getDuplicates: (resourceId: string, token?: string) =>
+      request<ResourceDuplicateReport>(`/admin/resources/${resourceId}/duplicates`, { token }),
+    listVersions: (resourceId: string, token?: string) =>
+      request<ResourceVersionItem[]>(`/admin/resources/${resourceId}/versions`, { token }),
+    createVersion: (
+      resourceId: string,
+      payload: { version_number: string; change_summary: string; file_reference?: string },
+      token?: string
+    ) => {
+      const sp = new URLSearchParams({
+        version_number: payload.version_number,
+        change_summary: payload.change_summary,
+      });
+      if (payload.file_reference) sp.set('file_reference', payload.file_reference);
+      return request<ResourceVersionItem>(`/admin/resources/${resourceId}/versions?${sp.toString()}`, {
+        method: 'POST',
+        token,
+      });
+    },
+    rejectResource: (resourceId: string, reason: string, token?: string) =>
+      request<CatalogueResource>(
+        `/admin/resources/${resourceId}/reject?reason=${encodeURIComponent(reason)}`,
+        { method: 'POST', token }
+      ),
+  },
+
+  subscriptions: {
+    listPlans: () => request<SubscriptionPlanConfig[]>('/subscriptions/plans'),
+    getDashboard: (token?: string) => request<UserDashboardSummary>('/subscriptions/dashboard', { token }),
+    activateFreeTrial: (token?: string) =>
+      request<UserSubscriptionRecord>('/subscriptions/free-trial', { method: 'POST', token }),
+    createOrder: (payload: { plan_code: PlanCode; payment_method: string }, token?: string) =>
+      request<{ order_id: string; amount_inr: number; plan_code: string }>('/subscriptions/orders', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    verifyPayment: (
+      payload: { order_id: string; transaction_id: string; payment_status: string },
+      token?: string
+    ) =>
+      request<{ payment: PaymentTransactionRecord; subscription: UserSubscriptionRecord }>(
+        '/subscriptions/verify-payment',
+        { method: 'POST', token, body: JSON.stringify(payload) }
+      ),
+  },
+
+  kyc: {
+    sendOtp: (mobileNumber: string, token?: string) =>
+      request<{ mobile_number: string; otp_sent: boolean; dev_otp?: string | null }>(
+        `/kyc/send-otp?mobile_number=${encodeURIComponent(mobileNumber)}`,
+        { method: 'POST', token }
+      ),
+    verifyOtp: (otp: string, token?: string) =>
+      request<{ mobile_verified: boolean }>(`/kyc/verify-otp?otp=${encodeURIComponent(otp)}`, {
+        method: 'POST',
+        token,
+      }),
+    getMe: (token?: string) => request<KycProfileRecord | null>('/kyc/me', { token }),
+    submit: (payload: Record<string, unknown>, token?: string) =>
+      request<KycProfileRecord>('/kyc/submit', { method: 'POST', token, body: JSON.stringify(payload) }),
+    uploadDocument: (docType: string, file: File, token?: string) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return request<KycProfileRecord>(`/kyc/upload/${docType}`, { method: 'POST', token, body: fd });
+    },
+  },
+
+  adminKycAndSubs: {
+    listKyc: (statusFilter?: string, token?: string) =>
+      request<KycProfileRecord[]>(
+        `/admin/kyc${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`,
+        { token }
+      ),
+    getKycDocs: (userId: string, token?: string) =>
+      request<Array<{ doc_type: string; filename: string; size_bytes: number; uploaded_at: string }>>(
+        `/admin/kyc/${userId}/documents`,
+        { token }
+      ),
+    reviewKyc: (userId: string, payload: { decision: string; remarks?: string }, token?: string) =>
+      request<KycProfileRecord>(`/admin/kyc/${userId}/review`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    listSubscriptions: (q?: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/admin/subscriptions${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+        { token }
+      ),
+    manageUserSubscription: (
+      userId: string,
+      params: { action: 'activate' | 'suspend'; plan_code?: PlanCode; reason?: string },
+      token?: string
+    ) => {
+      const sp = new URLSearchParams({ action: params.action });
+      if (params.plan_code) sp.set('plan_code', params.plan_code);
+      if (params.reason) sp.set('reason', params.reason);
+      return request<UserSubscriptionRecord>(`/admin/subscriptions/${userId}/manage?${sp.toString()}`, {
+        method: 'POST',
+        token,
+      });
+    },
+    updatePlan: (planCode: PlanCode, payload: SubscriptionPlanConfig, token?: string) =>
+      request<SubscriptionPlanConfig>(`/admin/subscriptions/plans/${planCode}`, {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
   },
 };

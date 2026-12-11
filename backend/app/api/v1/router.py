@@ -6,17 +6,20 @@ from app.api.v1 import (
     connectors,
     data_gov_in,
     downloads,
+    forest_environment,
     gis,
     gis_data,
     government_connectors,
     government_documents,
     health,
     india_gis,
+    map_preview,
     maps,
     resources,
     satellite_data,
     search,
     sources,
+    subscriptions,
     toposheets,
     users,
 )
@@ -43,6 +46,12 @@ api_router.include_router(government_connectors.public_router)
 api_router.include_router(government_connectors.admin_router)
 api_router.include_router(data_gov_in.public_router)
 api_router.include_router(data_gov_in.admin_router)
+api_router.include_router(forest_environment.public_router)
+api_router.include_router(forest_environment.admin_router)
+api_router.include_router(map_preview.public_router)
+api_router.include_router(map_preview.admin_router)
+api_router.include_router(subscriptions.public_router)
+api_router.include_router(subscriptions.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(users.router)

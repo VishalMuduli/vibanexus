@@ -30,15 +30,17 @@ import { Breadcrumb } from '@/components/ui/Breadcrumb';
 
 const ADMIN_ITEMS = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard, superOnly: false },
-  { href: '/admin/sources', label: 'Government Sources', icon: Globe, superOnly: false },
+  { href: '/admin/government-sources', label: 'Government Sources', icon: Globe, superOnly: false },
   { href: '/admin/government-connectors', label: 'Gov Connectors', icon: Globe, superOnly: false },
   { href: '/admin/data-gov-in', label: 'Data.gov.in', icon: Database, superOnly: false },
+  { href: '/admin/forest-environment', label: 'Forest & Env', icon: Layers, superOnly: false },
   { href: '/admin/resources', label: 'Resource Catalogue', icon: Database, superOnly: false },
   { href: '/admin/toposheets', label: 'Toposheets', icon: Layers, superOnly: false },
   { href: '/admin/gis-data', label: 'GIS Data', icon: Layers, superOnly: false },
   { href: '/admin/government-documents', label: 'Gov Documents', icon: FolderTree, superOnly: false },
   { href: '/admin/satellite-data', label: 'Satellite Data', icon: Layers, superOnly: false },
   { href: '/admin/map-gallery', label: 'Map Gallery', icon: Layers, superOnly: false },
+  { href: '/admin/map-preview-settings', label: 'Map Preview', icon: Settings, superOnly: false },
   { href: '/admin/administrative-boundaries', label: 'India Boundaries', icon: Globe, superOnly: false },
   { href: '/admin/categories', label: 'Categories', icon: FolderTree, superOnly: false },
   { href: '/admin/uploads', label: 'File Management', icon: UploadCloud, superOnly: false },
@@ -46,10 +48,14 @@ const ADMIN_ITEMS = [
   { href: '/admin/gis', label: 'GIS Services', icon: Layers, superOnly: false },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, superOnly: false },
   { href: '/admin/users', label: 'User Management', icon: Users, superOnly: true },
+  { href: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, superOnly: false },
+  { href: '/admin/subscriptions', label: 'Subscriptions', icon: CheckCircle2, superOnly: false },
   { href: '/admin/roles', label: 'Role Management', icon: KeyRound, superOnly: true },
   { href: '/admin/ai-settings', label: 'AI Settings', icon: Cpu, superOnly: true },
   { href: '/admin/system-settings', label: 'System Settings', icon: Settings, superOnly: true },
   { href: '/admin/security', label: 'Security & Audit', icon: Lock, superOnly: true },
+  { href: '/admin/activity-logs', label: 'Activity Logs', icon: BarChart3, superOnly: false },
+  { href: '/admin/profile', label: 'Admin Profile', icon: Users, superOnly: false },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

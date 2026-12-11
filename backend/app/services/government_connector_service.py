@@ -24,6 +24,15 @@ from app.models.government_connector import (
     MapServiceCreate,
     MapServiceRecord,
     MapServiceUpdate,
+    SourceCategoryCreate,
+    SourceCategoryRecord,
+    SourceCategoryUpdate,
+    SourceStatusPatch,
+    SourceUrlCreate,
+    SourceUrlRecord,
+    SourceUrlUpdate,
+    SourceVerificationRecord,
+    SourceVerificationRequest,
     SourceVersionRecord,
     SyncHistoryRecord,
     WebsiteCreate,
@@ -48,6 +57,9 @@ MAP_SERVICES_COL = "government_map_services"
 SYNC_HISTORY_COL = "source_sync_history"
 VERSIONS_COL = "government_source_versions"
 RESOURCES_COL = "resources"
+SOURCE_CATS_COL = "government_source_categories"
+SOURCE_URLS_COL = "government_source_urls"
+SOURCE_VERIFICATIONS_COL = "government_source_verifications"
 
 
 def _now_iso() -> str:
@@ -699,6 +711,186 @@ class GovernmentConnectorService:
             created_at=_now_iso(),
         )
         firebase_service.set_document(VERSIONS_COL, version_id, rec.model_dump())
+
+    # ------------------------------------------------------------------
+    # Prompt 32: Source Categories, Multi-URLs, Verification Queue, Status
+    # ------------------------------------------------------------------
+    def list_source_categories(self) -> List[SourceCategoryRecord]:
+        docs = firebase_service.list_documents(SOURCE_CATS_COL)
+        docs.sort(key=lambda d: str(d.get("name", "")).lower())
+        return [SourceCategoryRecord(**d) for d in docs]
+
+    def create_source_category(self, payload: SourceCategoryCreate) -> SourceCategoryRecord:
+        existing = [
+            d for d in firebase_service.list_documents(SOURCE_CATS_COL)
+            if str(d.get("name", "")).strip().lower() == payload.name.strip().lower()
+        ]
+        if existing:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source category already exists.")
+        now = _now_iso()
+        cid = f"scat_{uuid4().hex[:10]}"
+        doc = payload.model_dump(mode="json")
+        doc.update({"category_id": cid, "created_at": now, "updated_at": now})
+        firebase_service.set_document(SOURCE_CATS_COL, cid, doc)
+        return SourceCategoryRecord(**doc)
+
+    def update_source_category(self, category_id: str, payload: SourceCategoryUpdate) -> SourceCategoryRecord:
+        existing = firebase_service.get_document(SOURCE_CATS_COL, category_id)
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source category not found.")
+        merged = dict(existing)
+        merged.update(payload.model_dump(exclude_unset=True, mode="json"))
+        merged["updated_at"] = _now_iso()
+        firebase_service.set_document(SOURCE_CATS_COL, category_id, merged)
+        return SourceCategoryRecord(**merged)
+
+    def delete_source_category(self, category_id: str) -> Dict[str, str]:
+        existing = firebase_service.get_document(SOURCE_CATS_COL, category_id)
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source category not found.")
+        cat_name = str(existing.get("name", "")).lower()
+        referenced = [
+            s for s in firebase_service.list_documents(SOURCES_COL)
+            if str(s.get("category", "")).lower() == cat_name
+        ]
+        if referenced:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Category is referenced by {len(referenced)} government source(s); reassign before deletion.",
+            )
+        firebase_service.delete_document(SOURCE_CATS_COL, category_id)
+        return {"category_id": category_id, "status": "deleted"}
+
+    def list_source_urls(self, source_id: str) -> List[SourceUrlRecord]:
+        docs = [d for d in firebase_service.list_documents(SOURCE_URLS_COL) if d.get("source_id") == source_id]
+        docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)
+        return [SourceUrlRecord(**d) for d in docs]
+
+    def add_source_url(self, source_id: str, payload: SourceUrlCreate) -> SourceUrlRecord:
+        self.get_gov_source(source_id, public_only=False)
+        _validate_safe_external_url(payload.url)
+        uid = f"surl_{uuid4().hex[:10]}"
+        doc = payload.model_dump(mode="json")
+        doc.update(
+            {
+                "url_id": uid,
+                "source_id": source_id,
+                "verification_status": "pending",
+                "verification_notes": None,
+                "last_checked_at": None,
+                "created_at": _now_iso(),
+            }
+        )
+        firebase_service.set_document(SOURCE_URLS_COL, uid, doc)
+        return SourceUrlRecord(**doc)
+
+    def update_source_url(self, source_id: str, url_id: str, payload: SourceUrlUpdate) -> SourceUrlRecord:
+        existing = firebase_service.get_document(SOURCE_URLS_COL, url_id)
+        if not existing or existing.get("source_id") != source_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source URL not found.")
+        updates = payload.model_dump(exclude_unset=True, mode="json")
+        if updates.get("url"):
+            _validate_safe_external_url(updates["url"])
+        merged = dict(existing)
+        merged.update(updates)
+        if "verification_status" in updates:
+            merged["last_checked_at"] = _now_iso()
+        firebase_service.set_document(SOURCE_URLS_COL, url_id, merged)
+        return SourceUrlRecord(**merged)
+
+    def delete_source_url(self, source_id: str, url_id: str) -> Dict[str, str]:
+        existing = firebase_service.get_document(SOURCE_URLS_COL, url_id)
+        if not existing or existing.get("source_id") != source_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source URL not found.")
+        firebase_service.delete_document(SOURCE_URLS_COL, url_id)
+        return {"url_id": url_id, "status": "deleted"}
+
+    def record_source_verification(
+        self, source_id: str, req: SourceVerificationRequest, reviewer_id: str
+    ) -> GovSourceRecord:
+        existing = firebase_service.get_document(SOURCES_COL, source_id)
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Government source not found.")
+        now = _now_iso()
+        decision = req.decision.lower().strip()
+        if decision == "verified":
+            existing["status"] = ConnectorStatus.VERIFIED.value
+            existing["verification_status"] = "verified"
+            existing["is_verified"] = True
+        elif decision == "rejected":
+            existing["status"] = ConnectorStatus.REJECTED.value
+            existing["verification_status"] = "rejected"
+            existing["is_verified"] = False
+            existing["is_published"] = False
+        else:
+            existing["status"] = ConnectorStatus.PENDING_VERIFICATION.value
+            existing["verification_status"] = "requires_reverification"
+            existing["is_verified"] = False
+            existing["is_published"] = False
+
+        existing["last_verified_at"] = now
+        existing["verified_by"] = reviewer_id
+        existing["updated_at"] = now
+        firebase_service.set_document(SOURCES_COL, source_id, existing)
+
+        vid = f"sver_{uuid4().hex[:10]}"
+        ver_doc = SourceVerificationRecord(
+            verification_id=vid,
+            source_id=source_id,
+            decision=decision,
+            reviewer_id=reviewer_id,
+            evidence_notes=req.evidence_notes,
+            rejection_reason=req.rejection_reason,
+            verified_at=now,
+        )
+        firebase_service.set_document(SOURCE_VERIFICATIONS_COL, vid, ver_doc.model_dump())
+        self._record_version("source", source_id, None, now, f"Verification decision: {decision}", reviewer_id)
+        return GovSourceRecord(**existing)
+
+    def list_source_verifications(self, source_id: Optional[str] = None) -> List[SourceVerificationRecord]:
+        docs = firebase_service.list_documents(SOURCE_VERIFICATIONS_COL)
+        if source_id:
+            docs = [d for d in docs if d.get("source_id") == source_id]
+        docs.sort(key=lambda d: str(d.get("verified_at", "")), reverse=True)
+        return [SourceVerificationRecord(**d) for d in docs]
+
+    def patch_source_status(self, source_id: str, payload: SourceStatusPatch, actor_id: str) -> GovSourceRecord:
+        existing = firebase_service.get_document(SOURCES_COL, source_id)
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Government source not found.")
+        prev = existing.get("status")
+        existing["status"] = payload.status.value
+        if payload.status in (ConnectorStatus.ARCHIVED, ConnectorStatus.UNAVAILABLE, ConnectorStatus.RESTRICTED):
+            existing["is_published"] = False
+        existing["updated_at"] = _now_iso()
+        firebase_service.set_document(SOURCES_COL, source_id, existing)
+        self._record_version(
+            "source",
+            source_id,
+            str(prev),
+            payload.status.value,
+            payload.reason or f"Status changed to {payload.status.value}",
+            actor_id,
+        )
+        return GovSourceRecord(**existing)
+
+    def list_source_resources_admin(self, source_id: str) -> List[CatalogueResource]:
+        self.get_gov_source(source_id, public_only=False)
+        items, _ = catalogue_service.list_resources(source_id=source_id, public_only=False, page_size=100)
+        return items
+
+    def associate_resource(self, source_id: str, resource_id: str, actor_id: str) -> CatalogueResource:
+        src = self.get_gov_source(source_id, public_only=False)
+        return catalogue_service.update_resource(
+            resource_id,
+            CatalogueResourceUpdate(
+                source_id=source_id,
+                source_agency=src.source_name,
+                department=src.department_name,
+                update_description=f"Associated with government source {src.source_name}",
+            ),
+            actor_uid=actor_id,
+        )
 
 
 government_connector_service = GovernmentConnectorService()

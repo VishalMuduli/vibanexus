@@ -341,3 +341,69 @@ class ConnectorDashboardStats(BaseModel):
     published_resources_count: int = 0
     unavailable_or_outdated_count: int = 0
     recent_sync_count: int = 0
+
+
+class SourceCategoryCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    description: Optional[str] = None
+    is_active: bool = True
+
+
+class SourceCategoryUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class SourceCategoryRecord(SourceCategoryCreate):
+    category_id: str
+    created_at: str
+    updated_at: str
+
+
+class SourceUrlCreate(BaseModel):
+    title: str = Field(..., min_length=2, max_length=200)
+    url: str
+    url_type: str = "Main Official Website"
+    description: Optional[str] = None
+    is_active: bool = True
+
+
+class SourceUrlUpdate(BaseModel):
+    title: Optional[str] = None
+    url: Optional[str] = None
+    url_type: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+    verification_status: Optional[str] = None
+    verification_notes: Optional[str] = None
+
+
+class SourceUrlRecord(SourceUrlCreate):
+    url_id: str
+    source_id: str
+    verification_status: str = "pending"
+    verification_notes: Optional[str] = None
+    last_checked_at: Optional[str] = None
+    created_at: str
+
+
+class SourceVerificationRequest(BaseModel):
+    decision: str = "verified"  # verified | rejected | requires_reverification
+    evidence_notes: str = "Verified official source ownership and website."
+    rejection_reason: Optional[str] = None
+
+
+class SourceVerificationRecord(BaseModel):
+    verification_id: str
+    source_id: str
+    decision: str
+    reviewer_id: str
+    evidence_notes: str
+    rejection_reason: Optional[str] = None
+    verified_at: str
+
+
+class SourceStatusPatch(BaseModel):
+    status: ConnectorStatus
+    reason: Optional[str] = None

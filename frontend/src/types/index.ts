@@ -834,3 +834,357 @@ export interface DataGovInPreviewResponse {
   json_preview?: unknown;
   message: string;
 }
+
+export type EnvironmentCategory =
+  | 'forest_boundaries'
+  | 'forest_cover'
+  | 'lulc'
+  | 'protected_areas'
+  | 'wildlife_biodiversity'
+  | 'environmental_data'
+  | 'water_wetlands'
+  | 'coastal_mangrove'
+  | 'soil_terrain'
+  | 'forest_admin_boundaries'
+  | 'other_environmental';
+
+export interface ForestEnvDatasetRecord {
+  resource_id: string;
+  title: string;
+  slug?: string | null;
+  description: string;
+  environment_category: EnvironmentCategory;
+  environment_category_label: string;
+  subcategory?: string | null;
+  forest_type?: string | null;
+  protected_area_category?: string | null;
+  boundary_legal_status?: string | null;
+  department: string;
+  organization?: string | null;
+  source_name: string;
+  official_source_website: string;
+  source_url: string;
+  original_download_url?: string | null;
+  hosted_download_url?: string | null;
+  storage_path?: string | null;
+  original_filename?: string | null;
+  file_format: string;
+  file_size?: string | null;
+  raster_or_vector: string;
+  geometry_type?: string | null;
+  spatial_resolution?: string | null;
+  crs?: string | null;
+  bounding_box?: number[] | null;
+  state?: string | null;
+  district?: string | null;
+  forest_division?: string | null;
+  forest_range?: string | null;
+  forest_beat?: string | null;
+  geographic_coverage?: string | null;
+  reference_year?: string | null;
+  classification_system?: string | null;
+  official_identifier?: string | null;
+  notification_reference?: string | null;
+  notification_date?: string | null;
+  related_document_ids: string[];
+  licence: string;
+  attribution?: string | null;
+  publication_date?: string | null;
+  resource_status: string;
+  verification_status: string;
+  preview_available: boolean;
+  download_available: boolean;
+  validation_report?: Record<string, unknown> | null;
+  version?: string | null;
+  created_at: string;
+  updated_at: string;
+  verification_notes?: string | null;
+}
+
+export interface ForestEnvVersionRecord {
+  version_id: string;
+  resource_id: string;
+  version_label: string;
+  original_filename?: string | null;
+  storage_path?: string | null;
+  file_size?: string | null;
+  uploaded_by: string;
+  upload_date: string;
+  update_description: string;
+  verification_status: string;
+}
+
+export interface ForestEnvDashboardStats {
+  total_datasets: number;
+  published_datasets: number;
+  pending_verification: number;
+  draft_datasets: number;
+  forest_boundary_datasets: number;
+  forest_cover_datasets: number;
+  lulc_datasets: number;
+  protected_area_datasets: number;
+  environmental_datasets: number;
+  uploaded_gis_files: number;
+  outdated_datasets: number;
+  unavailable_datasets: number;
+}
+
+export interface MapPreviewStyle {
+  fill_color: string;
+  outline_color: string;
+  outline_width: number;
+  point_radius: number;
+  opacity: number;
+}
+
+export interface MapPreviewGlobalSettings {
+  default_crs: string;
+  default_center: number[];
+  default_zoom: number;
+  max_preview_file_mb: number;
+  max_features_per_response: number;
+  supported_formats: string[];
+  public_preview_enabled: boolean;
+  export_enabled: boolean;
+  cache_enabled: boolean;
+}
+
+export interface MapPreviewMetadata {
+  preview_id: string;
+  resource_id: string;
+  title: string;
+  preview_type: string;
+  file_format: string;
+  source_crs?: string | null;
+  display_crs: string;
+  geometry_type?: string | null;
+  feature_count?: number | null;
+  geographic_extent?: number[] | null;
+  raster_metadata?: Record<string, unknown> | null;
+  layers: Record<string, unknown>[];
+  default_style: MapPreviewStyle;
+  source_name: string;
+  licence: string;
+  attribution?: string | null;
+  preview_available: boolean;
+  preview_status: string;
+  message: string;
+  generated_at?: string | null;
+  updated_at: string;
+}
+
+export interface MapPreviewBundle {
+  metadata: MapPreviewMetadata;
+  geojson?: Record<string, unknown> | null;
+  attributes_sample: Record<string, unknown>[];
+  attribute_fields: string[];
+}
+
+export interface AdminDashboardSummary {
+  users: { total: number; active: number };
+  sources: { total: number; active: number };
+  resources: {
+    total: number;
+    published: number;
+    draft: number;
+    pending_verification: number;
+    verified: number;
+    rejected: number;
+    archived: number;
+    hosted_files: number;
+  };
+  downloads: { total: number; successful: number; failed: number };
+  updates_count: number;
+  ai: { enabled: boolean; provider: string; model: string };
+  gis_modules: Record<string, number>;
+}
+
+export interface AdminPendingTasks {
+  pending_resources: Array<{ id: string; title: string; category: string; status: string; href: string; updated_at?: string }>;
+  pending_sources: Array<{ id: string; title: string; department: string; status: string; href: string }>;
+}
+
+export interface AdminNotificationItem {
+  id: string;
+  title: string;
+  module: string;
+  href: string;
+  timestamp?: string;
+  read: boolean;
+}
+
+export interface AdminSystemStatus {
+  firebase_admin_initialized: boolean;
+  shapely_gis_available: boolean;
+  ai_provider: string;
+  ai_enabled: boolean;
+}
+
+export interface AdminActivityLogItem {
+  id: string;
+  actor: string;
+  action: string;
+  module: string;
+  target_id: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface AdminGlobalSearchResponse {
+  resources: Array<{ id: string; title: string; category: string; status: string }>;
+  sources: Array<{ id: string; name: string; department: string }>;
+  users: Array<{ uid: string; full_name?: string; email?: string; role: string }>;
+}
+
+export interface SourceCategoryRecord {
+  category_id: string;
+  name: string;
+  description?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SourceUrlRecord {
+  url_id: string;
+  source_id: string;
+  title: string;
+  url: string;
+  url_type: string;
+  description?: string | null;
+  is_active: boolean;
+  verification_status: string;
+  verification_notes?: string | null;
+  last_checked_at?: string | null;
+  created_at: string;
+}
+
+export interface SourceVerificationRecord {
+  verification_id: string;
+  source_id: string;
+  decision: string;
+  reviewer_id: string;
+  evidence_notes: string;
+  rejection_reason?: string | null;
+  verified_at: string;
+}
+
+export interface SourceVersionRecord {
+  version_id: string;
+  target_type: string;
+  target_id: string;
+  previous_version?: string | null;
+  new_version: string;
+  change_summary: string;
+  updated_by: string;
+  created_at: string;
+}
+
+export interface ResourceMetadataCompleteness {
+  resource_id: string;
+  completeness_percent: number;
+  present_fields: string[];
+  missing_fields: string[];
+}
+
+export interface ResourceDuplicateReport {
+  resource_id: string;
+  potential_duplicates: Array<{
+    id: string;
+    title: string;
+    original_url: string;
+    resource_status: string;
+    match_reason: string;
+  }>;
+}
+
+export interface ResourceVersionItem {
+  version_id: string;
+  resource_id: string;
+  version_number: string;
+  change_summary: string;
+  file_reference?: string | null;
+  uploaded_by: string;
+  verification_status: string;
+  created_at: string;
+}
+
+export type PlanCode = 'free_trial' | 'basic' | 'standard' | 'premium';
+export type KycStatus =
+  | 'not_submitted'
+  | 'pending_verification'
+  | 'approved'
+  | 'rejected'
+  | 'resubmission_required';
+
+export interface SubscriptionPlanConfig {
+  plan_code: PlanCode;
+  name: string;
+  price_inr: number;
+  validity_days: number;
+  daily_download_limit: number;
+  is_active: boolean;
+  description: string;
+}
+
+export interface KycProfileRecord {
+  kyc_id: string;
+  user_id: string;
+  full_name: string;
+  mobile_number: string;
+  mobile_verified: boolean;
+  email: string;
+  email_verified: boolean;
+  aadhaar_masked: string;
+  pan_masked: string;
+  status: KycStatus;
+  aadhaar_front_uploaded: boolean;
+  aadhaar_back_uploaded: boolean;
+  pan_card_uploaded: boolean;
+  photo_uploaded: boolean;
+  rejection_remarks?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface PaymentTransactionRecord {
+  transaction_id: string;
+  order_id: string;
+  user_id: string;
+  plan_code: PlanCode;
+  amount_inr: number;
+  payment_method: string;
+  payment_status: string;
+  receipt_number?: string | null;
+  created_at: string;
+}
+
+export interface UserSubscriptionRecord {
+  subscription_id: string;
+  user_id: string;
+  plan_code: PlanCode;
+  plan_name: string;
+  price_inr: number;
+  daily_download_limit: number;
+  status: string;
+  started_at: string;
+  expires_at: string;
+  activated_by: string;
+  payment_transaction_id?: string | null;
+}
+
+export interface UserDashboardSummary {
+  user_id: string;
+  kyc_status: KycStatus;
+  free_trial_used: boolean;
+  subscription?: UserSubscriptionRecord | null;
+  daily_limit: number;
+  downloads_used_today: number;
+  remaining_today: number;
+  ist_date: string;
+  next_reset_at_ist: string;
+  payments: PaymentTransactionRecord[];
+  notifications: Array<{ notification_id: string; message: string; created_at: string }>;
+}

@@ -1,0 +1,183 @@
+import csv
+import io
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
+
+from app.core.security import get_current_user, require_admin, require_super_admin
+from app.models.subscription import (
+    KycProfileRecord,
+    KycReviewRequest,
+    KycSubmissionRequest,
+    PaymentOrderRequest,
+    PaymentVerifyRequest,
+    PlanCode,
+    SubscriptionPlanConfig,
+    UserDashboardSummary,
+    UserSubscriptionRecord,
+)
+from app.services.subscription_service import subscription_service
+
+public_router = APIRouter(tags=["Subscriptions & KYC"])
+admin_router = APIRouter(
+    prefix="/admin",
+    tags=["Admin KYC & Subscriptions"],
+    dependencies=[Depends(require_admin)],
+)
+
+
+# ------------------------------------------------------------------
+# Public / Authenticated User Endpoints
+# ------------------------------------------------------------------
+@public_router.get("/subscriptions/plans", response_model=List[SubscriptionPlanConfig])
+def list_subscription_plans() -> List[SubscriptionPlanConfig]:
+    return subscription_service.list_plans()
+
+
+@public_router.get("/subscriptions/dashboard", response_model=UserDashboardSummary)
+def get_user_dashboard(user: Dict[str, Any] = Depends(get_current_user)) -> UserDashboardSummary:
+    return subscription_service.get_user_dashboard(user["uid"])
+
+
+@public_router.post("/subscriptions/free-trial", response_model=UserSubscriptionRecord, status_code=status.HTTP_201_CREATED)
+def activate_free_trial(user: Dict[str, Any] = Depends(get_current_user)) -> UserSubscriptionRecord:
+    return subscription_service.activate_free_trial(user["uid"])
+
+
+@public_router.post("/subscriptions/orders")
+def create_payment_order(
+    payload: PaymentOrderRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.create_payment_order(user["uid"], payload)
+
+
+@public_router.post("/subscriptions/verify-payment")
+def verify_payment(
+    payload: PaymentVerifyRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.verify_payment_and_activate(user["uid"], payload)
+
+
+@public_router.post("/kyc/send-otp")
+def send_mobile_otp(
+    mobile_number: str = Query(..., min_length=10),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.send_mobile_otp(user["uid"], mobile_number)
+
+
+@public_router.post("/kyc/verify-otp")
+def verify_mobile_otp(
+    otp: str = Query(..., min_length=4),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.verify_mobile_otp(user["uid"], otp)
+
+
+@public_router.get("/kyc/me", response_model=Optional[KycProfileRecord])
+def get_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> Optional[KycProfileRecord]:
+    return subscription_service.get_kyc(user["uid"])
+
+
+@public_router.post("/kyc/submit", response_model=KycProfileRecord, status_code=status.HTTP_201_CREATED)
+def submit_kyc(
+    payload: KycSubmissionRequest,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> KycProfileRecord:
+    return subscription_service.submit_kyc(
+        user["uid"], payload, email_verified=bool(user.get("email_verified", True))
+    )
+
+
+@public_router.post("/kyc/upload/{doc_type}", response_model=KycProfileRecord)
+async def upload_kyc_document(
+    doc_type: str,
+    file: UploadFile = File(...),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> KycProfileRecord:
+    return await subscription_service.upload_kyc_document(user["uid"], doc_type, file)
+
+
+# ------------------------------------------------------------------
+# Admin KYC & Subscription Management Endpoints
+# ------------------------------------------------------------------
+@admin_router.get("/kyc", response_model=List[KycProfileRecord])
+def admin_list_kyc(status_filter: Optional[str] = Query(default=None, alias="status")) -> List[KycProfileRecord]:
+    return subscription_service.list_kyc_requests(status_filter=status_filter)
+
+
+@admin_router.get("/kyc/{user_id}/documents")
+def admin_get_kyc_documents(user_id: str) -> List[Dict[str, Any]]:
+    return subscription_service.get_kyc_documents_admin(user_id)
+
+
+@admin_router.post("/kyc/{user_id}/review", response_model=KycProfileRecord)
+def admin_review_kyc(
+    user_id: str,
+    payload: KycReviewRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> KycProfileRecord:
+    return subscription_service.review_kyc(user_id, payload, actor["uid"])
+
+
+@admin_router.get("/subscriptions")
+def admin_list_subscriptions(q: Optional[str] = None) -> List[Dict[str, Any]]:
+    return subscription_service.admin_list_subscriptions(q=q)
+
+
+@admin_router.post("/subscriptions/{user_id}/manage", response_model=UserSubscriptionRecord)
+def admin_manage_user_subscription(
+    user_id: str,
+    action: str = Query(..., description="activate | suspend"),
+    plan_code: PlanCode = Query(default=PlanCode.BASIC),
+    reason: str = Query(default="Administrative adjustment"),
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> UserSubscriptionRecord:
+    return subscription_service.admin_manual_activate_or_suspend(
+        user_id, action, plan_code, actor["uid"], reason
+    )
+
+
+@admin_router.put("/subscriptions/plans/{plan_code}", response_model=SubscriptionPlanConfig)
+def admin_update_plan(
+    plan_code: PlanCode,
+    payload: SubscriptionPlanConfig,
+    actor: Dict[str, Any] = Depends(require_super_admin),
+) -> SubscriptionPlanConfig:
+    return subscription_service.update_plan(plan_code, payload, actor["uid"])
+
+
+@admin_router.get("/subscriptions/export")
+def admin_export_subscriptions():
+    rows = subscription_service.admin_list_subscriptions()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["subscription_id", "user_id", "full_name", "email", "mobile_number", "kyc_status", "plan_code", "status", "daily_download_limit", "downloads_used_today", "started_at", "expires_at"]
+    )
+    for r in rows:
+        writer.writerow(
+            [
+                r.get("subscription_id"),
+                r.get("user_id"),
+                r.get("full_name"),
+                r.get("email"),
+                r.get("mobile_number"),
+                r.get("kyc_status"),
+                r.get("plan_code"),
+                r.get("status"),
+                r.get("daily_download_limit"),
+                r.get("downloads_used_today"),
+                r.get("started_at"),
+                r.get("expires_at"),
+            ]
+        )
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=vibanexus_subscriptions.csv"},
+    )

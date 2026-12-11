@@ -530,3 +530,344 @@ def test_data_gov_in_manual_workflow_upload_preview_and_bulk_import():
     assert bulk.status_code == 200
     assert bulk.json()["valid_count"] == 1
     assert bulk.json()["rejected_count"] == 1
+
+
+def test_forest_environment_manual_workflow_geojson_validation_and_odisha_filter():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Public endpoint starts empty (no fake forest boundaries)
+    assert client.get("/api/v1/forest-environment/datasets").json()["meta"]["total_items"] == 0
+    assert len(client.get("/api/v1/forest-environment/categories").json()) == 11
+
+    # Admin creates a forest boundary dataset for Odisha
+    create_resp = client.post(
+        "/api/v1/admin/forest-environment/datasets",
+        headers=admin_headers,
+        json={
+            "title": "Sundargarh Forest Division Boundary",
+            "description": "Verified forest division boundary in Odisha.",
+            "environment_category": "forest_boundaries",
+            "boundary_legal_status": "notified_legal_boundary",
+            "department": "Odisha Forest, Environment and Climate Change Department",
+            "source_name": "Forest Survey of India / Odisha Forest Dept",
+            "official_source_website": "https://forest.odisha.gov.in",
+            "source_url": "https://forest.odisha.gov.in/divisions",
+            "state": "Odisha",
+            "district": "Sundargarh",
+            "forest_division": "Sundargarh Division",
+            "file_format": "GEOJSON",
+        },
+    )
+    assert create_resp.status_code == 201
+    rid = create_resp.json()["resource_id"]
+
+    # Draft must not appear publicly
+    assert client.get("/api/v1/forest-environment/datasets").json()["meta"]["total_items"] == 0
+
+    # Upload valid GeoJSON and verify + publish
+    geojson_bytes = (
+        b'{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Sundargarh"},'
+        b'"geometry":{"type":"Polygon","coordinates":[[[83.8,22.0],[84.2,22.0],[84.2,22.3],[83.8,22.3],[83.8,22.0]]]}}]}'
+    )
+    up = client.post(
+        f"/api/v1/admin/forest-environment/datasets/{rid}/upload",
+        headers=admin_headers,
+        files={"file": ("sundargarh_forest.geojson", geojson_bytes, "application/geo+json")},
+    )
+    assert up.status_code == 200
+    assert up.json()["validation_report"]["is_valid"] is True
+
+    assert client.post(
+        f"/api/v1/admin/forest-environment/datasets/{rid}/verify",
+        headers=admin_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/admin/forest-environment/datasets/{rid}/publish",
+        headers=admin_headers,
+    ).status_code == 200
+
+    # Odisha filter & public GeoJSON preview work
+    odisha = client.get("/api/v1/forest-environment/datasets?state=Odisha")
+    assert odisha.status_code == 200
+    assert odisha.json()["meta"]["total_items"] == 1
+
+    prev = client.get(f"/api/v1/forest-environment/datasets/{rid}/preview")
+    assert prev.status_code == 200
+    assert prev.json()["preview_available"] is True
+
+
+def test_interactive_map_preview_bundle_and_settings():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Global settings accessible
+    assert client.get("/api/v1/map-preview/settings").status_code == 200
+    assert client.put(
+        "/api/v1/admin/map-preview/settings",
+        headers=admin_headers,
+        json={"default_crs": "EPSG:4326", "max_features_per_response": 500},
+    ).status_code == 200
+
+    # Reuse the published forest-environment GeoJSON resource created above or check 404 for unknown
+    assert client.get("/api/v1/map-preview/nonexistent-id").status_code == 404
+
+    # Find published forest resource from previous test and inspect its map preview bundle
+    listed = client.get("/api/v1/forest-environment/datasets?state=Odisha").json()["items"]
+    assert len(listed) >= 1
+    rid = listed[0]["resource_id"]
+
+    bundle = client.get(f"/api/v1/map-preview/{rid}")
+    assert bundle.status_code == 200
+    data = bundle.json()
+    assert data["metadata"]["preview_available"] is True
+    assert data["metadata"]["feature_count"] == 1
+    assert data["attribute_fields"] == ["name"]
+    assert client.get(f"/api/v1/map-preview/{rid}/legend").status_code == 200
+
+
+def test_admin_dashboard_summary_tasks_logs_and_search():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    assert client.get("/api/v1/admin/dashboard/summary").status_code == 401
+
+    summary = client.get("/api/v1/admin/dashboard/summary", headers=admin_headers)
+    assert summary.status_code == 200
+    body = summary.json()
+    assert "resources" in body
+    assert "gis_modules" in body
+    assert "downloads" in body
+
+    assert client.get("/api/v1/admin/dashboard/pending-tasks", headers=admin_headers).status_code == 200
+    assert client.get("/api/v1/admin/dashboard/notifications", headers=admin_headers).status_code == 200
+    assert client.get("/api/v1/admin/dashboard/system-status", headers=admin_headers).status_code == 200
+    assert client.get("/api/v1/admin/activity-logs", headers=admin_headers).status_code == 200
+
+    srch = client.get("/api/v1/admin/search?q=Odisha", headers=admin_headers)
+    assert srch.status_code == 200
+    assert "resources" in srch.json()
+
+
+def test_admin_government_sources_categories_urls_and_verification_history():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Create category and verify duplicate check
+    cat = client.post(
+        "/api/v1/admin/source-categories",
+        headers=admin_headers,
+        json={"name": "Survey and Mapping", "description": "Topographic and cadastral agencies"},
+    )
+    assert cat.status_code == 201
+    cat_id = cat.json()["category_id"]
+    assert client.post(
+        "/api/v1/admin/source-categories",
+        headers=admin_headers,
+        json={"name": "Survey and Mapping"},
+    ).status_code == 409
+
+    # Create source, add additional URL, record verification review
+    src = client.post(
+        "/api/v1/admin/government-sources",
+        headers=admin_headers,
+        json={
+            "source_name": "Forest Survey of India",
+            "department_name": "MoEFCC",
+            "official_website": "https://fsi.nic.in",
+            "source_url": "https://fsi.nic.in/forest-report",
+            "category": "Survey and Mapping",
+        },
+    )
+    assert src.status_code == 201
+    sid = src.json()["source_id"]
+
+    # Category in use cannot be deleted
+    assert client.delete(f"/api/v1/admin/source-categories/{cat_id}", headers=admin_headers).status_code == 409
+
+    url_resp = client.post(
+        f"/api/v1/admin/government-sources/{sid}/urls",
+        headers=admin_headers,
+        json={"title": "Data Portal", "url": "https://fsi.nic.in/data", "url_type": "Data Portal"},
+    )
+    assert url_resp.status_code == 201
+
+    rev = client.post(
+        f"/api/v1/admin/government-sources/{sid}/review",
+        headers=admin_headers,
+        json={"decision": "verified", "evidence_notes": "Official NIC domain confirmed."},
+    )
+    assert rev.status_code == 200
+    assert rev.json()["is_verified"] is True
+
+    ver_hist = client.get(f"/api/v1/admin/government-sources/verification?source_id={sid}", headers=admin_headers)
+    assert ver_hist.status_code == 200
+    assert len(ver_hist.json()) == 1
+
+
+def test_admin_resources_metadata_completeness_duplicates_versions_and_reject():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    r1 = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Odisha Drainage Network",
+            "description": "Verified drainage vector layer.",
+            "category": "water_resources",
+            "source_id": "src-wris",
+            "source_agency": "India-WRIS",
+            "original_url": "https://indiawris.gov.in/drainage",
+            "file_format": "GEOJSON",
+            "licence": "India-WRIS Open Terms",
+        },
+    )
+    assert r1.status_code == 201
+    rid = r1.json()["id"]
+
+    comp = client.get(f"/api/v1/admin/resources/{rid}/metadata-completeness", headers=admin_headers)
+    assert comp.status_code == 200
+    assert comp.json()["completeness_percent"] > 0
+
+    ver = client.post(
+        f"/api/v1/admin/resources/{rid}/versions?version_number=2.0&change_summary=Updated+topology",
+        headers=admin_headers,
+    )
+    assert ver.status_code == 201
+    assert len(client.get(f"/api/v1/admin/resources/{rid}/versions", headers=admin_headers).json()) == 1
+
+    dups = client.get(f"/api/v1/admin/resources/{rid}/duplicates", headers=admin_headers)
+    assert dups.status_code == 200
+
+    rej = client.post(
+        f"/api/v1/admin/resources/{rid}/reject?reason=Incomplete+CRS+documentation",
+        headers=admin_headers,
+    )
+    assert rej.status_code == 200
+    assert rej.json()["resource_status"] == "rejected"
+
+
+def test_subscription_kyc_duplicate_prevention_and_daily_quota_limits():
+    from app.services.subscription_service import subscription_service
+    from app.services.firebase_service import firebase_service
+
+    user_headers = {"Authorization": "Bearer dev-user-token"}
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Plans endpoint lists all 4 plans with exact pricing
+    plans = client.get("/api/v1/subscriptions/plans").json()
+    assert len(plans) == 4
+    assert {p["plan_code"]: p["daily_download_limit"] for p in plans} == {
+        "free_trial": 1,
+        "basic": 3,
+        "standard": 5,
+        "premium": 10,
+    }
+
+    # Unverified user cannot activate free trial or download
+    assert client.post("/api/v1/subscriptions/free-trial", headers=user_headers).status_code == 403
+    assert client.post("/api/v1/downloads/authorize/any-id", headers=user_headers).status_code in (403, 404)
+
+    # Submit KYC + verify OTP + upload document
+    otp_resp = client.post("/api/v1/kyc/send-otp?mobile_number=9876543210", headers=user_headers)
+    assert otp_resp.status_code == 200
+    assert client.post(
+        f"/api/v1/kyc/verify-otp?otp={otp_resp.json()['dev_otp']}", headers=user_headers
+    ).status_code == 200
+
+    kyc_resp = client.post(
+        "/api/v1/kyc/submit",
+        headers=user_headers,
+        json={
+            "full_name": "Aarav Kumar",
+            "mobile_number": "9876543210",
+            "email": "aarav@example.com",
+            "aadhaar_or_vid": "123456789012",
+            "pan_number": "ABCDE1234F",
+        },
+    )
+    assert kyc_resp.status_code == 201
+    assert kyc_resp.json()["aadhaar_masked"] == "XXXX-XXXX-9012"
+
+    # Duplicate identity fingerprint prevention (another user with same Aadhaar/PAN)
+    from fastapi import HTTPException
+    from app.models.subscription import KycSubmissionRequest
+    try:
+        subscription_service.submit_kyc(
+            "another-user-uid",
+            KycSubmissionRequest(
+                full_name="Duplicate Person",
+                mobile_number="9999988888",
+                email="other@example.com",
+                aadhaar_or_vid="123456789012",
+                pan_number="ABCDE1234F",
+            ),
+        )
+        assert False, "Duplicate identity should have raised 409"
+    except HTTPException as exc:
+        assert exc.status_code == 409
+
+    # Admin requests resubmission, then approves KYC
+    assert client.post(
+        "/api/v1/admin/kyc/dev-user/review",
+        headers=admin_headers,
+        json={"decision": "resubmission_required", "remarks": "Upload clearer PAN"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/admin/kyc/dev-user/review",
+        headers=admin_headers,
+        json={"decision": "approved", "remarks": "Verified"},
+    ).status_code == 200
+
+    # Free trial activation (1 file/day) & single claim per person
+    trial = client.post("/api/v1/subscriptions/free-trial", headers=user_headers)
+    assert trial.status_code == 201
+    assert client.post("/api/v1/subscriptions/free-trial", headers=user_headers).status_code == 409
+
+    # First download succeeds, second download on Free Trial is blocked (429)
+    assert subscription_service.check_and_consume_download_quota("dev-user", "res-1")["remaining_today"] == 0
+    try:
+        subscription_service.check_and_consume_download_quota("dev-user", "res-2")
+        assert False, "Free trial 2nd download same day should be blocked"
+    except HTTPException as exc:
+        assert exc.status_code == 429
+
+    # Failed payment cannot activate Basic plan
+    ord_resp = client.post(
+        "/api/v1/subscriptions/orders",
+        headers=user_headers,
+        json={"plan_code": "basic", "payment_method": "upi"},
+    )
+    assert ord_resp.status_code == 200
+    fail_pay = client.post(
+        "/api/v1/subscriptions/verify-payment",
+        headers=user_headers,
+        json={"order_id": ord_resp.json()["order_id"], "transaction_id": "tx_fail_1", "payment_status": "failed"},
+    )
+    assert fail_pay.status_code == 402
+
+    # Successful payment activates Basic plan (3/day), preserving today's 1 used download!
+    ok_pay = client.post(
+        "/api/v1/subscriptions/verify-payment",
+        headers=user_headers,
+        json={"order_id": ord_resp.json()["order_id"], "transaction_id": "tx_ok_1", "payment_status": "paid"},
+    )
+    assert ok_pay.status_code == 200
+    assert ok_pay.json()["subscription"]["plan_code"] == "basic"
+
+    # Remaining today is 2 (3 limit - 1 already used today), 4th download blocked
+    assert subscription_service.check_and_consume_download_quota("dev-user", "res-2")["remaining_today"] == 1
+    assert subscription_service.check_and_consume_download_quota("dev-user", "res-3")["remaining_today"] == 0
+    try:
+        subscription_service.check_and_consume_download_quota("dev-user", "res-4")
+        assert False, "4th download on Basic plan should be blocked"
+    except HTTPException as exc:
+        assert exc.status_code == 429
+
+    # Expired subscription cannot download
+    active_sub = subscription_service.get_active_subscription("dev-user")
+    assert active_sub is not None
+    sub_doc = firebase_service.get_document("user_subscriptions", active_sub.subscription_id)
+    sub_doc["expires_at"] = "2020-01-01T00:00:00+00:00"
+    firebase_service.set_document("user_subscriptions", active_sub.subscription_id, sub_doc)
+    try:
+        subscription_service.check_and_consume_download_quota("dev-user", "res-5")
+        assert False, "Expired subscription should be blocked"
+    except HTTPException as exc:
+        assert exc.status_code == 403
