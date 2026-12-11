@@ -12,6 +12,12 @@ const SIZE_MAP = {
   lg: 72,
 };
 
+const TEXT_SIZE_MAP = {
+  sm: 'text-lg',
+  md: 'text-xl sm:text-2xl',
+  lg: 'text-2xl sm:text-3xl',
+};
+
 export function BrandLogo({ compact = false, size = 'md', showTagline = false }: BrandLogoProps) {
   const px = SIZE_MAP[size];
 
@@ -42,12 +48,12 @@ export function BrandLogo({ compact = false, size = 'md', showTagline = false }:
       </svg>
 
       {!compact ? (
-        <span className="flex flex-col leading-tight">
-          <span className="text-base font-bold tracking-tight text-navy">
-            ViBa <span className="text-teal">Nexus</span>
+        <span className="flex flex-col leading-none">
+          <span className={`${TEXT_SIZE_MAP[size]} whitespace-nowrap font-extrabold tracking-tight text-ink`}>
+            ViBa <span className="text-navy">Nexus</span>
           </span>
           {showTagline ? (
-            <span className="text-[11px] font-medium text-ink-muted">
+            <span className="mt-1 text-xs font-medium text-ink-muted">
               India&apos;s Geospatial Resource Platform
             </span>
           ) : null}
