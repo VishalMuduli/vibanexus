@@ -117,9 +117,15 @@ export default function AdminImportToposheetsPage() {
     }
     setUploading(true);
     setUploadError(null);
-    for (let i = 0; i < pending.length; i++) {
-      await uploadSingle(pending[i], i === 0);
-    }
+    let cursor = 0;
+    const concurrency = Math.min(4, pending.length);
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const idx = cursor++;
+        await uploadSingle(pending[idx], idx === 0);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
     abortRef.current = null;
     setUploading(false);
   };

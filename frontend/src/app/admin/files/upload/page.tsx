@@ -114,9 +114,15 @@ export default function AdminFileUploadPage() {
     }
     setUploading(true);
     setError(null);
-    for (let i = 0; i < pending.length; i++) {
-      await uploadSingle(pending[i], isPrimary && i === 0);
-    }
+    let cursor = 0;
+    const concurrency = Math.min(4, pending.length);
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const idx = cursor++;
+        await uploadSingle(pending[idx], isPrimary && idx === 0);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
     abortRef.current = null;
     setUploading(false);
   };
