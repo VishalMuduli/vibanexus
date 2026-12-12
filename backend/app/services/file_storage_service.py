@@ -694,6 +694,31 @@ class FileStorageService:
         )
         return {"deleted": True, "file_id": file_id}
 
+    def link_file_to_resource(self, file_id: str, resource_id: str, actor_uid: str) -> ResourceFileRecord:
+        catalogue_service.get_resource(resource_id, public_only=False)
+        doc = self.get_file(file_id).model_dump(mode="json")
+        now = _now_iso()
+        doc["resource_id"] = resource_id
+        doc["updated_at"] = now
+        firebase_service.set_document(FILES_COL, file_id, doc)
+
+        catalogue_service.update_resource(
+            resource_id,
+            CatalogueResourceUpdate(
+                download_available=True,
+                preview_available=doc.get("detected_format") in ("GEOJSON", "KML", "KMZ", "GEOTIFF", "PNG", "JPEG", "SVG"),
+                crs=doc.get("crs"),
+            ),
+            actor_uid=actor_uid,
+        )
+        self._audit(
+            actor_uid,
+            "file_linked_to_resource",
+            file_id,
+            {"resource_id": resource_id, "original_filename": doc.get("original_filename")},
+        )
+        return ResourceFileRecord(**doc)
+
     def list_file_versions(self, file_id: str) -> List[Dict[str, Any]]:
         docs = [d for d in firebase_service.list_documents(VERSIONS_COL) if d.get("file_id") == file_id]
         docs.sort(key=lambda d: str(d.get("created_at", "")), reverse=True)

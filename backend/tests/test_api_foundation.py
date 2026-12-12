@@ -1186,3 +1186,28 @@ def test_universal_file_upload_svg_sanitization_replace_and_delete():
     assert c2.json()["completed"] is True
     assert c2.json()["file"]["detected_format"] == "GEOTIFF"
     assert c2.json()["file"]["file_size_bytes"] == len(tif_part1) + len(tif_part2)
+
+    # Link direct-uploaded file to a new catalogue resource created WITHOUT any external original_url
+    hosted_fid = c2.json()["file"]["file_id"]
+    hosted_res = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Local Hosted Odisha GeoTIFF",
+            "description": "Uploaded directly from Admin computer without external URL.",
+            "category": "gis_data",
+            "source_id": "src-soi",
+            "source_agency": "Survey of India",
+            "file_format": "GEOTIFF",
+            "download_origin": "official_hosted",
+            "licence": "SOI Open Data",
+        },
+    )
+    assert hosted_res.status_code == 201
+    hosted_rid = hosted_res.json()["id"]
+    linked = client.post(
+        f"/api/v1/admin/files/{hosted_fid}/link-resource?resource_id={hosted_rid}",
+        headers=admin_headers,
+    )
+    assert linked.status_code == 200
+    assert linked.json()["resource_id"] == hosted_rid

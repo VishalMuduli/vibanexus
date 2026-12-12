@@ -1497,16 +1497,29 @@ export const apiClient = {
           if (relativePath) fd.append('relative_path', relativePath);
           fd.append('chunk', slice, file.name);
 
-          const res = await request<{
-            completed: boolean;
-            file?: ResourceFileRecord;
-            validation_report?: FileValidationReport;
-          }>('/admin/files/upload-chunk', {
-            method: 'POST',
-            token,
-            body: fd,
-            signal,
-          });
+          const attemptChunk = async () => {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                return await request<{
+                  completed: boolean;
+                  file?: ResourceFileRecord;
+                  validation_report?: FileValidationReport;
+                }>('/admin/files/upload-chunk', {
+                  method: 'POST',
+                  token,
+                  body: fd,
+                  signal,
+                });
+              } catch (err) {
+                const isAbort = err instanceof DOMException && err.name === 'AbortError';
+                const isClientErr = err instanceof ApiClientError && err.status >= 400 && err.status < 500;
+                if (isAbort || isClientErr || attempt === 2) throw err;
+                await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+              }
+            }
+            throw new ApiClientError('Chunk upload failed after retries.', 'RETRY_EXHAUSTED', 500);
+          };
+          const res = await attemptChunk();
           completedChunks += 1;
           onProgress?.(Math.round((completedChunks / totalChunks) * 100));
           if (res.completed && res.file && res.validation_report) {
@@ -1540,6 +1553,11 @@ export const apiClient = {
         method: 'DELETE',
         token,
       }),
+    linkResource: (fileId: string, resourceId: string, token?: string) =>
+      request<ResourceFileRecord>(
+        `/admin/files/${encodeURIComponent(fileId)}/link-resource?resource_id=${encodeURIComponent(resourceId)}`,
+        { method: 'POST', token }
+      ),
     list: (params: { resource_id?: string; format?: string; status?: string } = {}, token?: string) => {
       const sp = new URLSearchParams();
       if (params.resource_id) sp.set('resource_id', params.resource_id);

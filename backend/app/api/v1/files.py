@@ -92,6 +92,15 @@ def admin_delete_file(
     return file_storage_service.delete_file(file_id=file_id, actor_uid=actor["uid"])
 
 
+@admin_router.post("/{file_id}/link-resource", response_model=ResourceFileRecord)
+def admin_link_file_to_resource(
+    file_id: str,
+    resource_id: str = Query(...),
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> ResourceFileRecord:
+    return file_storage_service.link_file_to_resource(file_id=file_id, resource_id=resource_id, actor_uid=actor["uid"])
+
+
 @admin_router.get("", response_model=List[ResourceFileRecord])
 def admin_list_files(
     resource_id: Optional[str] = None,

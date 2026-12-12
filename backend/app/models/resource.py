@@ -110,7 +110,7 @@ class CatalogueResourceBase(BaseModel):
     department: Optional[str] = None
     organization: Optional[str] = None
     official_website: Optional[HttpUrl] = None
-    original_url: HttpUrl
+    original_url: Optional[HttpUrl] = None
     download_url: Optional[HttpUrl] = None
     source_api_endpoint: Optional[HttpUrl] = None
     source_type: Optional[str] = None
