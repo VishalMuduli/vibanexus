@@ -49,6 +49,7 @@ BLOCKED_EXTENSIONS = {
 EXECUTABLE_MAGIC = (b"MZ\x90\x00", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xce")
 
 _BYTES_CACHE: Dict[str, bytes] = {}
+_CHUNK_BUFFERS: Dict[str, Dict[int, bytes]] = {}
 
 
 def _now_iso() -> str:
@@ -158,12 +159,85 @@ class FileStorageService:
         relative_path: Optional[str] = None,
         allow_any_format: bool = True,
     ) -> Dict[str, Any]:
+        orig_name = file.filename or "dataset.bin"
+        content = await file.read()
+        return self._finalize_upload_bytes(
+            resource_id=resource_id,
+            orig_name=orig_name,
+            content=content,
+            content_type=file.content_type or "application/octet-stream",
+            is_primary=is_primary,
+            crs=crs,
+            actor_uid=actor_uid,
+            relative_path=relative_path,
+            allow_any_format=allow_any_format,
+        )
+
+    async def upload_chunk(
+        self,
+        *,
+        upload_id: str,
+        chunk_index: int,
+        total_chunks: int,
+        filename: str,
+        chunk: UploadFile,
+        resource_id: Optional[str] = None,
+        is_primary: bool = True,
+        crs: Optional[str] = None,
+        relative_path: Optional[str] = None,
+        allow_any_format: bool = True,
+        actor_uid: str = "admin",
+    ) -> Dict[str, Any]:
+        if total_chunks < 1 or chunk_index < 0 or chunk_index >= total_chunks:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid chunk index or total_chunks.")
+        part = await chunk.read()
+        buf = _CHUNK_BUFFERS.setdefault(upload_id, {})
+        buf[chunk_index] = part
+
+        if len(buf) < total_chunks:
+            return {
+                "completed": False,
+                "upload_id": upload_id,
+                "received_chunks": len(buf),
+                "total_chunks": total_chunks,
+            }
+
+        ordered = [buf[i] for i in range(total_chunks) if i in buf]
+        _CHUNK_BUFFERS.pop(upload_id, None)
+        if len(ordered) != total_chunks:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing chunks during assembly.")
+        full_content = b"".join(ordered)
+        res = self._finalize_upload_bytes(
+            resource_id=resource_id,
+            orig_name=filename or "dataset.bin",
+            content=full_content,
+            content_type=chunk.content_type or "application/octet-stream",
+            is_primary=is_primary,
+            crs=crs,
+            actor_uid=actor_uid,
+            relative_path=relative_path,
+            allow_any_format=allow_any_format,
+        )
+        return {"completed": True, **res}
+
+    def _finalize_upload_bytes(
+        self,
+        *,
+        resource_id: Optional[str],
+        orig_name: str,
+        content: bytes,
+        content_type: str,
+        is_primary: bool,
+        crs: Optional[str],
+        actor_uid: str,
+        relative_path: Optional[str],
+        allow_any_format: bool,
+    ) -> Dict[str, Any]:
         target_resource_id = (resource_id or "").strip() or "direct_upload"
         if target_resource_id != "direct_upload":
             catalogue_service.get_resource(target_resource_id, public_only=False)
         settings = self.get_settings()
 
-        orig_name = file.filename or "dataset.bin"
         ext = f".{orig_name.rsplit('.', 1)[-1].lower()}" if "." in orig_name else ""
         if ext in BLOCKED_EXTENSIONS or (
             not allow_any_format and settings.allowed_extensions and ext not in settings.allowed_extensions
@@ -174,7 +248,6 @@ class FileStorageService:
                 detail=f"File extension '{ext}' is not permitted.",
             )
 
-        content = await file.read()
         if not content:
             self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Empty file")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
@@ -186,12 +259,12 @@ class FileStorageService:
                 detail="Executable binary contents are strictly prohibited.",
             )
 
-        max_bytes = settings.max_file_size_mb * 1024 * 1024
+        max_bytes = max(settings.max_file_size_mb, 1024 if allow_any_format else settings.max_file_size_mb) * 1024 * 1024
         if len(content) > max_bytes:
             self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File exceeds configured limit of {settings.max_file_size_mb} MB.",
+                detail=f"File exceeds configured limit of {max_bytes // (1024 * 1024)} MB.",
             )
 
         detected_fmt = _detect_magic_format(ext, content)
@@ -211,7 +284,7 @@ class FileStorageService:
         )
 
         uploaded_url = firebase_service.upload_bytes(
-            storage_path, content, content_type=file.content_type or "application/octet-stream"
+            storage_path, content, content_type=content_type
         )
         _BYTES_CACHE[file_id] = content
 
@@ -223,7 +296,7 @@ class FileStorageService:
             stored_filename=stored_name,
             file_extension=ext,
             detected_format=detected_fmt,
-            mime_type=file.content_type or "application/octet-stream",
+            mime_type=content_type,
             file_size_bytes=len(content),
             checksum_sha256=checksum,
             storage_provider="firebase_storage" if firebase_service.is_initialized else "local_staging",

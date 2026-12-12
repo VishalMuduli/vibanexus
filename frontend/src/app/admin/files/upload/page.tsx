@@ -76,7 +76,10 @@ export default function AdminFileUploadPage() {
         crs.trim() || undefined,
         undefined,
         item.relativePath,
-        controller.signal
+        controller.signal,
+        (pct) => {
+          setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, progress: pct } : q)));
+        }
       );
       setQueue((prev) =>
         prev.map((q) => (q.id === item.id ? { ...q, status: 'done', progress: 100, result: res } : q))

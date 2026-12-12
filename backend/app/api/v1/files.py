@@ -40,6 +40,35 @@ async def admin_upload_file(
     )
 
 
+@admin_router.post("/upload-chunk")
+async def admin_upload_chunk(
+    upload_id: str = Form(...),
+    chunk_index: int = Form(...),
+    total_chunks: int = Form(...),
+    filename: str = Form(...),
+    resource_id: Optional[str] = Form(default=None),
+    is_primary: bool = Form(default=True),
+    crs: Optional[str] = Form(default=None),
+    relative_path: Optional[str] = Form(default=None),
+    allow_any_format: bool = Form(default=True),
+    chunk: UploadFile = File(...),
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return await file_storage_service.upload_chunk(
+        upload_id=upload_id,
+        chunk_index=chunk_index,
+        total_chunks=total_chunks,
+        filename=filename,
+        chunk=chunk,
+        resource_id=resource_id,
+        is_primary=is_primary,
+        crs=crs,
+        relative_path=relative_path,
+        allow_any_format=allow_any_format,
+        actor_uid=actor["uid"],
+    )
+
+
 @admin_router.post("/{file_id}/replace")
 async def admin_replace_file(
     file_id: str,

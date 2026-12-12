@@ -1396,27 +1396,75 @@ export const apiClient = {
   },
 
   adminFiles: {
-    upload: (
+    upload: async (
       resourceId?: string,
       file?: File,
       isPrimary = true,
       crs?: string,
       token?: string,
       relativePath?: string,
-      signal?: AbortSignal
-    ) => {
-      const fd = new FormData();
-      if (resourceId) fd.append('resource_id', resourceId);
-      fd.append('is_primary', String(isPrimary));
-      if (crs) fd.append('crs', crs);
-      if (relativePath) fd.append('relative_path', relativePath);
-      if (file) fd.append('file', file);
-      return request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>('/admin/files/upload', {
-        method: 'POST',
-        token,
-        body: fd,
-        signal,
-      });
+      signal?: AbortSignal,
+      onProgress?: (percent: number) => void
+    ): Promise<{ file: ResourceFileRecord; validation_report: FileValidationReport }> => {
+      if (!file) {
+        throw new ApiClientError('No file provided for upload.', 'BAD_REQUEST', 400);
+      }
+      const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks to stay safely below 4.5 MB proxy/serverless limits
+      if (file.size <= CHUNK_SIZE) {
+        onProgress?.(35);
+        const fd = new FormData();
+        if (resourceId) fd.append('resource_id', resourceId);
+        fd.append('is_primary', String(isPrimary));
+        if (crs) fd.append('crs', crs);
+        if (relativePath) fd.append('relative_path', relativePath);
+        fd.append('file', file);
+        const res = await request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>(
+          '/admin/files/upload',
+          { method: 'POST', token, body: fd, signal }
+        );
+        onProgress?.(100);
+        return res;
+      }
+
+      const uploadId = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+      let finalResult: { completed: boolean; file?: ResourceFileRecord; validation_report?: FileValidationReport } | null = null;
+
+      for (let idx = 0; idx < totalChunks; idx++) {
+        const start = idx * CHUNK_SIZE;
+        const end = Math.min(file.size, start + CHUNK_SIZE);
+        const slice = file.slice(start, end, file.type || 'application/octet-stream');
+        const fd = new FormData();
+        fd.append('upload_id', uploadId);
+        fd.append('chunk_index', String(idx));
+        fd.append('total_chunks', String(totalChunks));
+        fd.append('filename', file.name);
+        if (resourceId) fd.append('resource_id', resourceId);
+        fd.append('is_primary', String(isPrimary));
+        if (crs) fd.append('crs', crs);
+        if (relativePath) fd.append('relative_path', relativePath);
+        fd.append('chunk', slice, file.name);
+
+        finalResult = await request<{
+          completed: boolean;
+          file?: ResourceFileRecord;
+          validation_report?: FileValidationReport;
+        }>('/admin/files/upload-chunk', {
+          method: 'POST',
+          token,
+          body: fd,
+          signal,
+        });
+        onProgress?.(Math.round(((idx + 1) / totalChunks) * 100));
+      }
+
+      if (!finalResult?.file || !finalResult?.validation_report) {
+        throw new ApiClientError('Chunked upload did not return a completed file record.', 'UPLOAD_INCOMPLETE', 500);
+      }
+      return {
+        file: finalResult.file,
+        validation_report: finalResult.validation_report,
+      };
     },
     replace: (fileId: string, file: File, crs?: string, token?: string) => {
       const fd = new FormData();

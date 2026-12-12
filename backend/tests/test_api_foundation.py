@@ -1151,3 +1151,38 @@ def test_universal_file_upload_svg_sanitization_replace_and_delete():
     assert direct_up.status_code == 201
     assert direct_up.json()["file"]["resource_id"] == "direct_upload"
     assert direct_up.json()["file"]["detected_format"] == "XYZ"
+
+    # Chunked upload for large GeoTIFFs avoids 413 payload limits
+    tif_part1 = b"II*\x00" + (b"A" * 1024)
+    tif_part2 = b"B" * 1024
+    c1 = client.post(
+        "/api/v1/admin/files/upload-chunk",
+        headers=admin_headers,
+        data={
+            "upload_id": "upl-test-tif",
+            "chunk_index": "0",
+            "total_chunks": "2",
+            "filename": "39L_12.tif",
+            "relative_path": "odisha_tifs/39L_12.tif",
+        },
+        files={"chunk": ("39L_12.tif", tif_part1, "image/tiff")},
+    )
+    assert c1.status_code == 200
+    assert c1.json()["completed"] is False
+
+    c2 = client.post(
+        "/api/v1/admin/files/upload-chunk",
+        headers=admin_headers,
+        data={
+            "upload_id": "upl-test-tif",
+            "chunk_index": "1",
+            "total_chunks": "2",
+            "filename": "39L_12.tif",
+            "relative_path": "odisha_tifs/39L_12.tif",
+        },
+        files={"chunk": ("39L_12.tif", tif_part2, "image/tiff")},
+    )
+    assert c2.status_code == 200
+    assert c2.json()["completed"] is True
+    assert c2.json()["file"]["detected_format"] == "GEOTIFF"
+    assert c2.json()["file"]["file_size_bytes"] == len(tif_part1) + len(tif_part2)

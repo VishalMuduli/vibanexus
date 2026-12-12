@@ -23,7 +23,7 @@ class FileAvailabilityStatus(str, Enum):
 
 
 class StorageSettingsConfig(BaseModel):
-    max_file_size_mb: int = Field(default=250, ge=1, le=2048)
+    max_file_size_mb: int = Field(default=1024, ge=1, le=4096)
     max_files_per_operation: int = Field(default=50, ge=1, le=200)
     max_zip_expansion_mb: int = Field(default=500, ge=1, le=4096)
     max_zip_entries: int = Field(default=500, ge=1, le=5000)
