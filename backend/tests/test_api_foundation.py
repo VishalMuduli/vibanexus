@@ -937,3 +937,133 @@ def test_file_upload_magic_bytes_zip_security_and_storage_summary():
     assert summary.status_code == 200
     assert summary.json()["total_files"] >= 1
     assert len(client.get("/api/v1/admin/files/history", headers=admin_headers).json()) >= 2
+
+
+def test_super_admin_email_isolation_and_role_resolution(monkeypatch):
+    from app.services.firebase_service import firebase_service
+
+    # 1. Public endpoints must never expose admin emails or admin details
+    for path in ("/api/v1/health", "/api/v1/resources", "/api/v1/sources"):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert "mudulivishal6@gmail.com" not in resp.text.lower()
+
+    # 2. Verify Firebase ID token role resolution for verified super_admin email
+    monkeypatch.setattr(type(firebase_service), "is_initialized", property(lambda self: True))
+
+    def _fake_verify_super_admin(_token: str):
+        return {
+            "uid": "uid-super-admin",
+            "email": "mudulivishal6@gmail.com",
+            "email_verified": True,
+            "name": "Vishal Muduli",
+        }
+
+    monkeypatch.setattr(firebase_service, "verify_id_token", _fake_verify_super_admin)
+    me_resp = client.get("/api/v1/users/me", headers={"Authorization": "Bearer fake-token"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["role"] == "super_admin"
+    assert client.get("/api/v1/admin/analytics", headers={"Authorization": "Bearer fake-token"}).status_code == 200
+
+    # 3. Unverified email or non-admin email must not receive super_admin role
+    def _fake_verify_unverified(_token: str):
+        return {
+            "uid": "uid-unverified",
+            "email": "mudulivishal6@gmail.com",
+            "email_verified": False,
+            "name": "Unverified",
+        }
+
+    monkeypatch.setattr(firebase_service, "verify_id_token", _fake_verify_unverified)
+    assert client.get("/api/v1/admin/analytics", headers={"Authorization": "Bearer fake-token"}).status_code == 403
+
+
+def test_download_verification_workflow_and_security():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Admin endpoints require authentication
+    assert client.get("/api/v1/admin/download-verification/overview").status_code == 401
+
+    # Create, verify, and publish a public resource
+    res_resp = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Verified Downloadable GeoJSON",
+            "description": "Public dataset for download verification test.",
+            "category": "gis_data",
+            "source_id": "src-soi",
+            "source_agency": "Survey of India",
+            "original_url": "https://www.surveyofindia.gov.in/public-geojson",
+            "file_format": "GEOJSON",
+            "licence": "SOI Open Data",
+            "access_type": "public",
+            "download_available": True,
+        },
+    )
+    assert res_resp.status_code == 201
+    rid = res_resp.json()["id"]
+
+    # Upload a valid GeoJSON file and verify it
+    geojson_bytes = b'{"type":"FeatureCollection","features":[]}'
+    up = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid, "is_primary": "true"},
+        files={"file": ("sample.geojson", geojson_bytes, "application/geo+json")},
+    )
+    assert up.status_code == 201
+    fid = up.json()["file"]["file_id"]
+
+    # Unpublished resource must be denied for public download
+    denied_unpub = client.post("/api/v1/downloads/request", json={"resource_id": rid, "file_id": fid})
+    assert denied_unpub.status_code == 403
+
+    # Verify file, verify resource, and publish resource
+    assert client.post(f"/api/v1/admin/files/{fid}/verify?decision=verified", headers=admin_headers).status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/admin/resources/{rid}/verify-manual",
+            headers=admin_headers,
+            json={"status": "verified", "notes": "Verified for download test."},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/api/v1/admin/resources/{rid}/publish", headers=admin_headers).status_code == 200
+
+    # Public files listing shows genuine availability
+    pub_files = client.get(f"/api/v1/downloads/resource/{rid}/files")
+    assert pub_files.status_code == 200
+    assert len(pub_files.json()) == 1
+    assert pub_files.json()[0]["downloadable"] is True
+
+    # Public download request succeeds without login
+    auth_dl = client.post("/api/v1/downloads/request", json={"resource_id": rid, "file_id": fid})
+    assert auth_dl.status_code == 200
+    dl_data = auth_dl.json()
+    assert dl_data["status"] == "authorized"
+    dl_id = dl_data["download_id"]
+
+    # Status is 'authorized' (not falsely marked 'completed' before actual transfer)
+    assert client.get(f"/api/v1/downloads/{dl_id}/status").json()["status"] == "authorized"
+
+    # Tampered token must be rejected
+    tampered = dl_data["download_url"].replace("token=", "token=deadbeef")
+    assert client.get(tampered).status_code == 403
+
+    # Actual stream succeeds and marks download as 'completed'
+    stream_resp = client.get(dl_data["download_url"])
+    assert stream_resp.status_code == 200
+    assert stream_resp.content == geojson_bytes
+    assert client.get(f"/api/v1/downloads/{dl_id}/status").json()["status"] == "completed"
+
+    # Admin overview & logs reflect real counts
+    ov = client.get("/api/v1/admin/download-verification/overview", headers=admin_headers)
+    assert ov.status_code == 200
+    assert ov.json()["completed_downloads"] >= 1
+    assert ov.json()["denied_downloads"] >= 1
+
+    # Admin can inspect detail and update settings
+    detail = client.get(f"/api/v1/admin/download-verification/requests/{dl_id}", headers=admin_headers)
+    assert detail.status_code == 200
+    assert len(detail.json()["logs"]) >= 2

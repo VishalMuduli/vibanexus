@@ -5,6 +5,7 @@ from app.api.v1 import (
     categories,
     connectors,
     data_gov_in,
+    download_verification,
     downloads,
     files,
     forest_environment,
@@ -56,6 +57,7 @@ api_router.include_router(subscriptions.admin_router)
 api_router.include_router(files.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
+api_router.include_router(download_verification.admin_router)
 api_router.include_router(users.router)
 api_router.include_router(connectors.router)
 api_router.include_router(gis.router)

@@ -227,15 +227,7 @@ export function ToposheetsLibraryClient() {
         ) : sheets.length === 0 ? (
           <EmptyState
             title="No verified toposheet records available"
-            description="No authorized Survey of India or topographic sheet index records are currently published for this query. Administrators can import verified sheet indexes via the Admin Console."
-            action={
-              <Link
-                href="/admin/toposheets/import"
-                className="inline-flex rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-              >
-                Import Sheet Index (Admin)
-              </Link>
-            }
+            description="No authorized Survey of India or topographic sheet index records are currently published for this query."
           />
         ) : (
           <div className="space-y-6">

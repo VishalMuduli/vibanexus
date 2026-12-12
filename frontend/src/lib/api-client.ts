@@ -1425,4 +1425,204 @@ export const apiClient = {
       }),
     listHistory: (token?: string) => request<FileUploadLogRecord[]>('/admin/files/history', { token }),
   },
+  downloadVerification: {
+    listPublicFiles: (resourceId: string) =>
+      request<PublicDownloadableFileItem[]>(`/downloads/resource/${encodeURIComponent(resourceId)}/files`),
+    requestDownload: (
+      payload: { resource_id: string; file_id?: string; anonymous_session_id?: string },
+      token?: string
+    ) =>
+      request<DownloadAuthorizeResponse>('/downloads/request', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    getOverview: (token?: string) =>
+      request<DownloadOverviewStats>('/admin/download-verification/overview', { token }),
+    listRequests: (
+      params: { status?: string; q?: string; page?: number; page_size?: number },
+      token?: string
+    ) => {
+      const sp = new URLSearchParams();
+      if (params.status) sp.set('status', params.status);
+      if (params.q) sp.set('q', params.q);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<{ items: DownloadRequestRecord[]; total: number; page: number; page_size: number }>(
+        `/admin/download-verification/requests${qs ? `?${qs}` : ''}`,
+        { token }
+      );
+    },
+    getRequestDetail: (downloadId: string, token?: string) =>
+      request<{
+        request: DownloadRequestRecord;
+        logs: DownloadLogRecord[];
+        file_check: FileAvailabilityCheckRecord | null;
+      }>(`/admin/download-verification/requests/${encodeURIComponent(downloadId)}`, { token }),
+    reviewRequest: (
+      downloadId: string,
+      payload: { notes?: string; disable_resource_downloads?: boolean },
+      token?: string
+    ) =>
+      request<DownloadRequestRecord>(
+        `/admin/download-verification/requests/${encodeURIComponent(downloadId)}/review`,
+        { method: 'POST', token, body: JSON.stringify(payload) }
+      ),
+    listLogs: (params: { outcome?: string; page?: number; page_size?: number }, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.outcome) sp.set('outcome', params.outcome);
+      if (params.page) sp.set('page', String(params.page));
+      if (params.page_size) sp.set('page_size', String(params.page_size));
+      const qs = sp.toString();
+      return request<{ items: DownloadLogRecord[]; total: number; page: number; page_size: number }>(
+        `/admin/download-verification/logs${qs ? `?${qs}` : ''}`,
+        { token }
+      );
+    },
+    listFiles: (token?: string) =>
+      request<ResourceFileRecord[]>('/admin/download-verification/files', { token }),
+    verifyFile: (fileId: string, payload?: { notes?: string; mark_for_review?: boolean }, token?: string) =>
+      request<FileAvailabilityCheckRecord>(
+        `/admin/download-verification/files/${encodeURIComponent(fileId)}/verify`,
+        { method: 'POST', token, body: JSON.stringify(payload || {}) }
+      ),
+    retryFile: (fileId: string, token?: string) =>
+      request<FileAvailabilityCheckRecord>(
+        `/admin/download-verification/files/${encodeURIComponent(fileId)}/retry`,
+        { method: 'POST', token }
+      ),
+    getSettings: (token?: string) =>
+      request<DownloadSettingsConfig>('/admin/download-verification/settings', { token }),
+    updateSettings: (payload: DownloadSettingsConfig, token?: string) =>
+      request<DownloadSettingsConfig>('/admin/download-verification/settings', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
 };
+
+export interface PublicDownloadableFileItem {
+  file_id?: string | null;
+  resource_id: string;
+  file_name: string;
+  file_format: string;
+  file_size_bytes?: number | null;
+  file_version: string;
+  source_name: string;
+  access_category: string;
+  availability_status: string;
+  verification_status: string;
+  licence?: string | null;
+  last_verified_at?: string | null;
+  downloadable: boolean;
+  unavailable_reason?: string | null;
+  is_external_link: boolean;
+}
+
+export interface DownloadAuthorizeResponse {
+  download_id: string;
+  resource_id: string;
+  file_id?: string | null;
+  file_name?: string | null;
+  file_format?: string | null;
+  file_size_bytes?: number | null;
+  status: string;
+  download_method: string;
+  download_url: string;
+  expires_at?: string | null;
+  message: string;
+}
+
+export interface DownloadRequestRecord {
+  download_id: string;
+  resource_id: string;
+  resource_title: string;
+  file_id?: string | null;
+  file_name?: string | null;
+  file_version_id?: string | null;
+  file_format?: string | null;
+  file_size_bytes?: number | null;
+  user_id?: string | null;
+  anonymous_session_id?: string | null;
+  access_type: string;
+  status: string;
+  verification_status: string;
+  download_method?: string | null;
+  requested_at: string;
+  authorized_at?: string | null;
+  expires_at?: string | null;
+  completed_at?: string | null;
+  failure_reason?: string | null;
+  notes?: string | null;
+}
+
+export interface DownloadLogRecord {
+  log_id: string;
+  download_id: string;
+  resource_id: string;
+  file_id?: string | null;
+  event_type: string;
+  event_timestamp: string;
+  outcome: string;
+  verification_result: string;
+  access_category: string;
+  user_id?: string | null;
+  anonymous_session_id?: string | null;
+  file_size?: number | null;
+  error_code?: string | null;
+  failure_reason?: string | null;
+}
+
+export interface FileAvailabilityCheckRecord {
+  check_id: string;
+  file_id: string;
+  resource_id: string;
+  storage_provider: string;
+  storage_object_exists: boolean;
+  availability_status: string;
+  file_size?: number | null;
+  mime_type?: string | null;
+  file_format?: string | null;
+  file_version?: string | null;
+  checksum?: string | null;
+  checksum_algorithm: string;
+  checksum_status: string;
+  checked_at: string;
+  checked_by: string;
+  verification_notes?: string | null;
+}
+
+export interface DownloadOverviewStats {
+  total_requests: number;
+  completed_downloads: number;
+  failed_downloads: number;
+  denied_downloads: number;
+  in_progress_downloads: number;
+  unique_resources_downloaded: number;
+  unavailable_files: number;
+  files_requiring_verification: number;
+  most_downloaded_resources: Array<{
+    resource_id: string;
+    title: string;
+    completed_downloads: number;
+  }>;
+}
+
+export interface DownloadSettingsConfig {
+  downloads_enabled: boolean;
+  public_downloads_enabled: boolean;
+  require_login_for_all: boolean;
+  signed_url_expiration_seconds: number;
+  maximum_file_size_mb: number;
+  rate_limit_per_minute: number;
+  max_concurrent_downloads: number;
+  verify_storage_before_download: boolean;
+  verify_checksum_before_download: boolean;
+  log_retention_days: number;
+  allowed_download_methods: string[];
+  require_external_link_approval: boolean;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}

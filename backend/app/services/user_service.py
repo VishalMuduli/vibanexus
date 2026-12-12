@@ -30,6 +30,12 @@ class UserService:
             existing["last_login"] = now
             existing["email_verified"] = verified
             existing["auth_provider"] = provider
+            if (
+                auth_user.get("role") == UserRole.SUPER_ADMIN.value
+                and existing.get("role") != UserRole.SUPER_ADMIN.value
+            ):
+                existing["role"] = UserRole.SUPER_ADMIN.value
+                existing["updated_at"] = now
             firebase_service.set_document(USERS_COLLECTION, uid, existing)
             return UserProfile(**existing)
 

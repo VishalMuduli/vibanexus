@@ -74,6 +74,14 @@ def _detect_magic_format(ext: str, content: bytes) -> str:
 
 
 class FileStorageService:
+    def get_file_bytes(self, file_id: str, storage_path: Optional[str] = None) -> Optional[bytes]:
+        """Retrieve actual bytes from Firebase Storage or local staging cache."""
+        if storage_path:
+            remote = firebase_service.download_storage_bytes(storage_path)
+            if remote is not None:
+                return remote
+        return _BYTES_CACHE.get(file_id)
+
     def get_settings(self) -> StorageSettingsConfig:
         doc = firebase_service.get_document(SETTINGS_COL, GLOBAL_DOC)
         return StorageSettingsConfig(**doc) if doc else StorageSettingsConfig()

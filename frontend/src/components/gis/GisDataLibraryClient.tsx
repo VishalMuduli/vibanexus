@@ -263,14 +263,6 @@ export function GisDataLibraryClient() {
         <EmptyState
           title="No verified GIS datasets are currently available in this category"
           description="ViBa Nexus strictly displays only verified, authorized datasets. Records will appear here once verified government sources are connected or authorized datasets are published."
-          action={
-            <Link
-              href="/admin/gis-data"
-              className="inline-flex rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-            >
-              Manage GIS Data (Admin)
-            </Link>
-          }
         />
       ) : (
         <div className="space-y-6">

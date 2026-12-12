@@ -62,18 +62,35 @@ async def get_current_user(
     try:
         decoded = firebase_service.verify_id_token(token)
         uid = decoded.get("uid")
+        email = (decoded.get("email") or "").strip().lower()
+        is_verified_super_admin = bool(
+            decoded.get("email_verified") and email and email in settings.super_admin_email_set
+        )
         if uid:
             user_doc = firebase_service.get_document("users", uid)
             if user_doc:
                 if user_doc.get("account_status") in ("suspended", "disabled"):
                     raise ForbiddenError("Your account has been suspended or disabled.")
-                if "role" not in decoded and user_doc.get("role"):
+                if not is_verified_super_admin and "role" not in decoded and user_doc.get("role"):
                     decoded["role"] = user_doc["role"]
+        if is_verified_super_admin:
+            decoded["role"] = "super_admin"
+            decoded["admin"] = True
+            decoded["super_admin"] = True
         return decoded
     except ForbiddenError:
         raise
     except Exception as exc:
         raise UnauthorizedError(f"Invalid or expired authentication token: {exc}")
+
+
+async def get_optional_current_user(
+    authorization: Optional[str] = Header(default=None),
+) -> Optional[Dict[str, Any]]:
+    """Return authenticated user if Bearer token is supplied; None for anonymous public requests."""
+    if not authorization:
+        return None
+    return await get_current_user(authorization=authorization)
 
 
 async def require_authenticated_user(

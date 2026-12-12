@@ -230,15 +230,7 @@ export default function HomePage() {
           ) : featuredResources.length === 0 ? (
             <EmptyState
               title="No catalogue resources published yet"
-              description="ViBa Nexus displays only verified, genuine government records. Use the Admin Dashboard to register or sync official resources."
-              action={
-                <Link
-                  href="/admin/resources"
-                  className="inline-flex items-center rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-                >
-                  Open Admin Catalogue
-                </Link>
-              }
+              description="ViBa Nexus displays only verified, genuine government records. Published resources will appear here as official datasets are verified."
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

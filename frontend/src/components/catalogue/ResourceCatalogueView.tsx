@@ -246,15 +246,7 @@ export function ResourceCatalogueView({
       ) : resources.length === 0 ? (
         <EmptyState
           title="No resources are currently available for this filter"
-          description="ViBa Nexus retrieves records exclusively from the Central Resource Catalogue and never fabricates placeholder datasets. Adjust your filters or register official resources in the Admin Console."
-          action={
-            <Link
-              href="/admin/resources"
-              className="inline-flex items-center rounded-md bg-teal px-4 py-2 text-sm font-medium text-white hover:bg-teal-dark"
-            >
-              Manage Catalogue in Admin
-            </Link>
-          }
+          description="ViBa Nexus retrieves records exclusively from the Central Resource Catalogue and never fabricates placeholder datasets. Adjust your filters or check back as verified official resources are published."
         />
       ) : (
         <div className="space-y-6">

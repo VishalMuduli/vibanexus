@@ -3,8 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Bookmark, Check, Copy, Download, ExternalLink, Eye, History, Share2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, Check, Copy, ExternalLink, Eye, History, Share2 } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { ResourceDownloadSection } from '@/components/downloads/ResourceDownloadSection';
 import { useAuth } from '@/context/AuthContext';
 import type { CatalogueResource, ResourceUpdateRecord } from '@/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -184,17 +185,6 @@ export default function ResourceDetailPage() {
             </Link>
           ) : null}
 
-          {resource.download_available && resource.download_url ? (
-            <a
-              href={resource.download_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-            >
-              <Download className="h-4 w-4" /> Download
-            </a>
-          ) : null}
-
           <a
             href={resource.original_url}
             target="_blank"
@@ -233,6 +223,8 @@ export default function ResourceDetailPage() {
           </button>
         </div>
       </Card>
+
+      <ResourceDownloadSection resourceId={resource.id} />
 
       {updates.length > 0 ? (
         <Card className="p-6">

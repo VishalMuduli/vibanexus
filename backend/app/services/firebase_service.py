@@ -148,5 +148,62 @@ class FirebaseService:
         blob.upload_from_string(data, content_type=content_type)
         return blob.public_url
 
+    def storage_object_info(self, storage_path: str) -> Optional[Dict[str, Any]]:
+        """Check whether an object genuinely exists in Firebase Storage. Returns None if bucket is unconfigured."""
+        if self._bucket is None:
+            return None
+        try:
+            blob = self._bucket.blob(storage_path)
+            if not blob.exists():
+                return {"exists": False}
+            blob.reload()
+            return {
+                "exists": True,
+                "size": blob.size,
+                "content_type": blob.content_type,
+                "md5_hash": blob.md5_hash,
+                "updated": blob.updated.isoformat() if blob.updated else None,
+            }
+        except Exception:
+            return {"exists": False}
+
+    def download_storage_bytes(self, storage_path: str) -> Optional[bytes]:
+        """Download raw bytes from Firebase Storage if configured and object exists."""
+        if self._bucket is None:
+            return None
+        try:
+            blob = self._bucket.blob(storage_path)
+            if not blob.exists():
+                return None
+            return blob.download_as_bytes()
+        except Exception:
+            return None
+
+    def generate_signed_download_url(
+        self,
+        storage_path: str,
+        expiration_seconds: int,
+        download_filename: Optional[str] = None,
+    ) -> Optional[str]:
+        """Generate a temporary V4 signed URL via Firebase Storage when signing credentials are available."""
+        if self._bucket is None:
+            return None
+        try:
+            from datetime import timedelta
+
+            blob = self._bucket.blob(storage_path)
+            if not blob.exists():
+                return None
+            kwargs: Dict[str, Any] = {
+                "version": "v4",
+                "expiration": timedelta(seconds=expiration_seconds),
+                "method": "GET",
+            }
+            if download_filename:
+                kwargs["response_disposition"] = f'attachment; filename="{download_filename}"'
+            return blob.generate_signed_url(**kwargs)
+        except Exception:
+            return None
+
 
 firebase_service = FirebaseService()

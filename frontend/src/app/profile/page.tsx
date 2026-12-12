@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bookmark, Download, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
+import { Bookmark, Download, LogOut, Settings, User } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { RequireAuth } from '@/components/auth/RequireAuth';
@@ -12,7 +12,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Button } from '@/components/ui/Button';
 
 function ProfileContent() {
-  const { user, profile, role, refreshProfile, logout } = useAuth();
+  const { user, profile, refreshProfile, logout } = useAuth();
   const [fullName, setFullName] = useState('');
   const [organization, setOrganization] = useState('');
   const [designation, setDesignation] = useState('');
@@ -76,10 +76,6 @@ function ProfileContent() {
 
           <dl className="mt-5 space-y-2.5 border-t border-surface-border pt-4 text-xs">
             <div className="flex items-center justify-between">
-              <dt className="text-ink-muted">Role:</dt>
-              <dd><StatusBadge variant="navy">{role}</StatusBadge></dd>
-            </div>
-            <div className="flex items-center justify-between">
               <dt className="text-ink-muted">Email Status:</dt>
               <dd>
                 <StatusBadge variant={user?.emailVerified ? 'success' : 'warning'}>
@@ -103,11 +99,6 @@ function ProfileContent() {
             <Link href="/account-settings" className="flex items-center gap-2 text-navy hover:text-teal-dark">
               <Settings className="h-3.5 w-3.5 text-teal" /> Account Settings & Password
             </Link>
-            {(role === 'admin' || role === 'super_admin') ? (
-              <Link href="/admin" className="flex items-center gap-2 text-teal-dark hover:underline">
-                <ShieldCheck className="h-3.5 w-3.5" /> Open Admin Dashboard
-              </Link>
-            ) : null}
           </div>
         </Card>
 

@@ -205,14 +205,6 @@ export function GovDocsLibraryClient() {
         <EmptyState
           title="No verified government documents are currently available"
           description="ViBa Nexus displays only verified official publications. Documents will appear here once verified government sources are connected or authorized records are published."
-          action={
-            <Link
-              href="/admin/government-documents"
-              className="inline-flex rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-            >
-              Manage Documents (Admin)
-            </Link>
-          }
         />
       ) : (
         <div className="space-y-6">

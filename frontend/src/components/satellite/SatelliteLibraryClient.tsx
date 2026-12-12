@@ -228,14 +228,6 @@ export function SatelliteLibraryClient() {
         <EmptyState
           title="No verified satellite products are currently available"
           description="ViBa Nexus never fabricates satellite scenes or imagery footprints. Products will appear here once verified sources (such as ISRO Bhuvan) are connected or authorized metadata is imported."
-          action={
-            <Link
-              href="/admin/satellite-data"
-              className="inline-flex rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-            >
-              Manage Satellite Data (Admin)
-            </Link>
-          }
         />
       ) : (
         <div className="space-y-6">

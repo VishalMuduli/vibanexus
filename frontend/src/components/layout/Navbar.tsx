@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Compass, Menu, ShieldCheck, X } from 'lucide-react';
+import { Compass, Menu, X } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '/', label: 'Search All' },
@@ -54,18 +54,6 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/admin"
-            className={`hidden items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors sm:inline-flex ${
-              pathname.startsWith('/admin')
-                ? 'border-teal bg-teal text-white'
-                : 'border-slate-300 bg-white text-navy hover:border-teal hover:text-teal-dark'
-            }`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-            Admin
-          </Link>
-
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
@@ -95,13 +83,6 @@ export function Navbar() {
                 </Link>
               );
             })}
-            <Link
-              href="/admin"
-              onClick={() => setMobileOpen(false)}
-              className="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-navy"
-            >
-              Admin Dashboard
-            </Link>
           </div>
         </div>
       ) : null}

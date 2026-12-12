@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, Search, ShieldCheck, User, X } from 'lucide-react';
+import { Menu, Search, User, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Dropdown } from '@/components/ui/Dropdown';
@@ -27,7 +27,7 @@ const PRIMARY_LINKS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, profile, logout } = useAuth();
+  const { user, profile } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -77,7 +77,7 @@ export function Header() {
           <Dropdown label="Data Libraries" items={DATA_LIBRARIES_DROPDOWN} />
         </nav>
 
-        {/* Right: Global Search, Auth, Admin */}
+        {/* Right: Global Search, Auth */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -98,13 +98,6 @@ export function Header() {
                 <User className="h-3.5 w-3.5 text-teal" />
                 {profile?.full_name || user.displayName || user.email || 'Profile'}
               </Link>
-              <button
-                type="button"
-                onClick={logout}
-                className="rounded-md px-2 py-1.5 text-xs font-medium text-ink-muted hover:text-navy"
-              >
-                Sign Out
-              </button>
             </div>
           ) : (
             <div className="hidden items-center gap-1.5 sm:flex">
@@ -122,15 +115,6 @@ export function Header() {
               </Link>
             </div>
           )}
-
-          <Link
-            href="/admin"
-            title="Admin Dashboard"
-            className="hidden items-center gap-1 rounded-md border border-surface-border bg-white px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal lg:inline-flex"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-teal" />
-            Admin
-          </Link>
 
           <button
             type="button"

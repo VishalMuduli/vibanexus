@@ -46,6 +46,15 @@ class ForbiddenError(AppException):
         )
 
 
+class BadRequestError(AppException):
+    def __init__(self, message: str = "Invalid request.") -> None:
+        super().__init__(
+            code="BAD_REQUEST",
+            message=message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 class ExternalSourceError(AppException):
     def __init__(self, source: str, reason: str) -> None:
         super().__init__(

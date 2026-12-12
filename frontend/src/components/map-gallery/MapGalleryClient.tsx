@@ -190,15 +190,7 @@ export function MapGalleryClient() {
       ) : maps.length === 0 ? (
         <EmptyState
           title="No verified maps are currently available"
-          description="Maps will appear here once authorized source layers or verified map outputs are published by administrators."
-          action={
-            <Link
-              href="/admin/map-gallery"
-              className="inline-flex rounded-md bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-navy-light"
-            >
-              Manage Map Gallery (Admin)
-            </Link>
-          }
+          description="Maps will appear here once authorized source layers or verified map outputs are published."
         />
       ) : (
         <div className="space-y-6">

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Optional Connector Keys
     DATA_GOV_IN_API_KEY: str = ""
 
+    # Server-side Super Admin Allowlist (never exposed to public frontend)
+    SUPER_ADMIN_EMAILS: str = "mudulivishal6@gmail.com"
+
     @property
     def environment(self) -> str:
         return self.API_ENVIRONMENT or self.APP_ENV
@@ -59,6 +62,10 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> List[str]:
         raw = self.CORS_ALLOWED_ORIGINS or self.CORS_ORIGINS
         return [o.strip() for o in raw.split(",") if o.strip()]
+
+    @property
+    def super_admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.SUPER_ADMIN_EMAILS.split(",") if e.strip()}
 
 
 @lru_cache
