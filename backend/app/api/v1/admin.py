@@ -16,16 +16,10 @@ from app.models.resource import (
     ResourceStatus,
     VerificationStatus,
 )
-from app.models.source import (
-    GovernmentSource,
-    GovernmentSourceCreate,
-    GovernmentSourceUpdate,
-)
 from app.models.user import RoleAuditLog, RoleUpdateRequest, UserProfile
 from app.services.admin_service import admin_service
 from app.services.catalogue_service import catalogue_service
 from app.services.firebase_service import firebase_service
-from app.services.source_service import source_service
 from app.services.user_service import user_service
 
 router = APIRouter(
@@ -37,23 +31,8 @@ router = APIRouter(
 
 @router.get("/analytics", response_model=AdminAnalyticsSummary)
 async def get_analytics():
-    """Return catalogue and source health analytics for the Admin Dashboard."""
+    """Return catalogue analytics for the Admin Dashboard."""
     return admin_service.get_analytics_summary()
-
-
-@router.post("/sources", response_model=GovernmentSource, status_code=status.HTTP_201_CREATED)
-async def create_source(payload: GovernmentSourceCreate):
-    return source_service.create_source(payload)
-
-
-@router.patch("/sources/{source_id}", response_model=GovernmentSource)
-async def update_source(source_id: str, payload: GovernmentSourceUpdate):
-    return source_service.update_source(source_id, payload)
-
-
-@router.delete("/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_source(source_id: str):
-    source_service.delete_source(source_id)
 
 
 @router.get("/resources", response_model=PaginatedResponse[CatalogueResource])
@@ -230,7 +209,6 @@ async def get_dashboard_summary():
             "map_gallery": len(firebase_service.list_documents("map_gallery")),
             "administrative_boundaries": len(firebase_service.list_documents("administrative_boundaries")),
             "forest_environment": len(firebase_service.list_documents("forest_environment_metadata")),
-            "data_gov_in": len(firebase_service.list_documents("data_gov_in_metadata")),
         },
     }
 

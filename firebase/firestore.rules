@@ -52,17 +52,7 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // C. government_sources & legacy sources: public read for active sources; admin writes
-    match /government_sources/{sourceId} {
-      allow read: if resource.data.is_active == true || isAdmin();
-      allow write: if isAdmin();
-    }
-    match /sources/{sourceId} {
-      allow read: if resource.data.is_active == true || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    // D. resource_categories: public read for active categories; admin writes
+    // C. resource_categories: public read for active categories; admin writes
     match /resource_categories/{categoryId} {
       allow read: if resource.data.is_active == true || isAdmin();
       allow write: if isAdmin();
@@ -75,10 +65,20 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // F. resource_updates: public read, admin-only write
+    // E. resource_updates, versions & change logs: public read only for published versions; admin writes
     match /resource_updates/{updateId} {
-      allow read: if true;
+      allow read: if resource.data.approval_status == 'published' || isAdmin();
       allow write: if isAdmin();
+    }
+    match /resource_versions/{versionId} {
+      allow read: if resource.data.publication_status == 'published' || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /resource_change_logs/{changeId} {
+      allow read, write: if isAdmin();
+    }
+    match /resource_update_settings/{docId} {
+      allow read, write: if isAdmin();
     }
 
     // G. saved_resources: strictly user-owned

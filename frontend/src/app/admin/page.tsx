@@ -127,14 +127,6 @@ export default function AdminOverviewPage() {
               ))}
             </div>
             <div>
-              <p className="font-semibold text-navy">Government Sources ({searchResult.sources.length})</p>
-              {searchResult.sources.map((s) => (
-                <Link key={s.id} href="/admin/government-connectors/sources" className="mt-1 block text-teal hover:underline">
-                  {s.name}
-                </Link>
-              ))}
-            </div>
-            <div>
               <p className="font-semibold text-navy">Users ({searchResult.users.length})</p>
               {searchResult.users.map((u) => (
                 <Link key={u.uid} href="/admin/users" className="mt-1 block text-teal hover:underline">
@@ -168,14 +160,6 @@ export default function AdminOverviewPage() {
               <p className="mt-1 text-[11px] text-ink-muted">
                 Rejected: {summary.resources.rejected} · Archived: {summary.resources.archived}
               </p>
-            </Card>
-          </Link>
-
-          <Link href="/admin/government-connectors">
-            <Card className="p-4 transition hover:border-teal">
-              <p className="text-xs font-medium uppercase text-ink-muted">Government Sources</p>
-              <p className="mt-1.5 text-2xl font-bold text-navy">{summary.sources.active}</p>
-              <p className="mt-1 text-[11px] text-ink-muted">Of {summary.sources.total} registered sources</p>
             </Card>
           </Link>
 
@@ -229,20 +213,14 @@ export default function AdminOverviewPage() {
       <Card className="p-5">
         <h2 className="text-sm font-semibold text-navy">Quick Actions</h2>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
-          <Link href="/admin/government-connectors/sources" className="rounded-md bg-navy px-3 py-1.5 font-medium text-white hover:bg-navy/90">
-            Add Government Source
-          </Link>
           <Link href="/admin/resources/add" className="rounded-md bg-teal px-3 py-1.5 font-medium text-white hover:bg-teal-dark">
             Add New Resource
           </Link>
-          <Link href="/admin/government-connectors/resources/add" className="rounded-md border border-surface-border px-3 py-1.5 font-medium text-navy hover:border-teal">
+          <Link href="/admin/files/upload" className="rounded-md bg-navy px-3 py-1.5 font-medium text-white hover:bg-navy/90">
             Upload Resource File
           </Link>
-          <Link href="/admin/verify" className="rounded-md border border-surface-border px-3 py-1.5 font-medium text-navy hover:border-teal">
-            Verify Links & Resources
-          </Link>
-          <Link href="/admin/data-gov-in/add" className="rounded-md border border-surface-border px-3 py-1.5 font-medium text-navy hover:border-teal">
-            Register Data.gov.in Dataset
+          <Link href="/admin/download-verification" className="rounded-md border border-surface-border px-3 py-1.5 font-medium text-navy hover:border-teal">
+            Download Verification
           </Link>
           <Link href="/admin/forest-environment/add" className="rounded-md border border-surface-border px-3 py-1.5 font-medium text-navy hover:border-teal">
             Register Forest & Env Dataset
@@ -266,7 +244,6 @@ export default function AdminOverviewPage() {
               { label: 'Map Gallery', count: summary.gis_modules.map_gallery, href: '/admin/map-gallery' },
               { label: 'India Boundaries', count: summary.gis_modules.administrative_boundaries, href: '/admin/administrative-boundaries' },
               { label: 'Forest & Environment', count: summary.gis_modules.forest_environment, href: '/admin/forest-environment' },
-              { label: 'Data.gov.in', count: summary.gis_modules.data_gov_in, href: '/admin/data-gov-in' },
             ].map((m) => (
               <Link
                 key={m.href}

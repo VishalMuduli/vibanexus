@@ -40,7 +40,6 @@ export function Footer() {
             <ul className="mt-3 space-y-2 text-sm text-ink-muted">
               <li><Link href="/about#transparency" className="hover:text-teal-dark">Data Transparency</Link></li>
               <li><Link href="/about#attribution" className="hover:text-teal-dark">Copyright & Licensing</Link></li>
-              <li><Link href="/#sources" className="hover:text-teal-dark">Government Sources</Link></li>
               <li><Link href="/about#contact" className="hover:text-teal-dark">Contact Us</Link></li>
             </ul>
           </div>

@@ -14,7 +14,6 @@ from app.models.government_document import (
     GovernmentDocumentUpdate,
 )
 from app.services.government_document_service import government_document_service
-from app.services.source_service import source_service
 
 public_router = APIRouter(prefix="/government-documents", tags=["Government Documents"])
 admin_router = APIRouter(
@@ -100,8 +99,7 @@ async def list_document_categories():
 
 @public_router.get("/departments")
 async def list_document_departments():
-    sources = source_service.list_sources(active_only=True)
-    return [{"source_id": s.id, "name": s.name, "department": s.department} for s in sources]
+    return []
 
 
 @public_router.get("/{document_id}", response_model=GovernmentDocumentRecord)

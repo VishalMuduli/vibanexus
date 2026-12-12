@@ -338,7 +338,6 @@ class AnalyticsService:
             category=category, source_id=source_id, file_format=file_format, state=state
         )
         res_ids = {r["id"] for r in resources if "id" in r}
-        sources = firebase_service.list_documents("government_sources")
         files = firebase_service.list_documents("resource_files")
         dl_reqs = [
             d
@@ -364,10 +363,6 @@ class AnalyticsService:
                 "total_registered_users": len(users),
                 "total_published_resources": sum(1 for r in resources if r.get("resource_status") == "published"),
                 "total_verified_resources": sum(1 for r in resources if r.get("verification_status") == "verified"),
-                "total_government_sources": len(sources),
-                "total_verified_government_sources": sum(
-                    1 for s in sources if s.get("is_active") and s.get("verification_status", "verified") == "verified"
-                ),
                 "total_uploaded_files": len(files),
                 "total_available_files": sum(1 for f in files if f.get("availability_status") == "available"),
                 "total_download_requests": len(dl_reqs),
@@ -680,10 +675,21 @@ class AnalyticsService:
         }
 
     def get_update_analytics(self) -> Dict[str, Any]:
+        updates = firebase_service.list_documents("resource_updates")
         versions = firebase_service.list_documents("resource_versions")
         resources = firebase_service.list_documents("resources")
         recent_res = sorted(resources, key=lambda r: str(r.get("updated_at", "")), reverse=True)[:15]
+        ver_by_res = Counter(v.get("resource_id") for v in versions if v.get("resource_id"))
         return {
+            "total_resource_updates": len(updates),
+            "pending_updates": sum(1 for u in updates if u.get("approval_status") == "pending_approval"),
+            "approved_updates": sum(1 for u in updates if u.get("approval_status") == "approved"),
+            "rejected_updates": sum(1 for u in updates if u.get("approval_status") == "rejected"),
+            "published_updates": sum(1 for u in updates if u.get("approval_status") == "published"),
+            "failed_verifications": sum(1 for u in updates if u.get("verification_status") == "verification_failed"),
+            "file_replacements": sum(1 for u in updates if u.get("update_type") == "file_replacement"),
+            "metadata_changes": sum(len(u.get("metadata_changes") or {}) for u in updates),
+            "resources_with_multiple_versions": sum(1 for cnt in ver_by_res.values() if cnt > 1),
             "total_file_versions": len(versions),
             "pending_reverification": sum(1 for r in resources if r.get("verification_status") == "pending"),
             "recent_versions": sorted(versions, key=lambda v: str(v.get("created_at", "")), reverse=True)[:20],

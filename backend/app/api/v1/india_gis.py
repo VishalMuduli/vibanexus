@@ -16,7 +16,6 @@ from app.models.administrative_boundary import (
 )
 from app.models.common import PaginatedResponse
 from app.services.india_gis_service import india_gis_service
-from app.services.source_service import source_service
 
 public_router = APIRouter(prefix="/india-gis", tags=["India GIS Explorer"])
 admin_router = APIRouter(
@@ -200,8 +199,7 @@ def list_available_layers() -> List[Dict[str, Any]]:
 
 @public_router.get("/sources")
 def list_boundary_sources() -> List[Dict[str, Any]]:
-    sources = source_service.list_sources(active_only=True)
-    return [s.model_dump() for s in sources]
+    return []
 
 
 @public_router.get("/resources")

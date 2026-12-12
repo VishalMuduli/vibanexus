@@ -135,8 +135,7 @@ class AIEngine:
         else:
             explanation = (
                 f"No published catalogue resources currently match '{payload.query}'. "
-                "ViBa Nexus does not fabricate datasets. Try broadening your keywords, removing format/location filters, "
-                "or checking the registered official government portals."
+                "ViBa Nexus does not fabricate datasets. Try broadening your keywords or removing format/location filters."
             )
 
         return AISearchResponse(
@@ -183,10 +182,10 @@ class AIEngine:
     async def ask_gis_assistant(self, payload: GISAssistantRequest) -> GISAssistantResponse:
         provider = get_llm_provider()
         system_prompt = (
-            "You are the ViBa Nexus GIS & Public Geospatial Data Assistant. "
-            "Help users understand CRS projections (e.g., EPSG:4326, EPSG:32643-32646 for India UTM), "
-            "file formats (SHP, GeoJSON, KML/KMZ, GeoTIFF, DEM, WMS/WMTS), and official Indian government data licences. "
-            "Never fabricate dataset URLs or claim unverified official data."
+            "You are the ViBa Nexus GIS & Spatial Data Assistant. "
+            "Help users understand CRS projections (e.g., EPSG:4326, EPSG:32643-32646), "
+            "file formats (SHP, GeoJSON, KML/KMZ, GeoTIFF, DEM, WMS/WMTS), and dataset licences. "
+            "Never fabricate dataset URLs or claim unverified data."
         )
         try:
             answer = await provider.generate(system_prompt=system_prompt, user_prompt=payload.question)

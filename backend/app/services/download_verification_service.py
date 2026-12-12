@@ -42,7 +42,6 @@ from app.models.resource import (
 from app.services.catalogue_service import catalogue_service
 from app.services.file_storage_service import file_storage_service
 from app.services.firebase_service import firebase_service
-from app.services.source_service import source_service
 from app.services.subscription_service import subscription_service
 
 REQUESTS_COL = "download_requests"
@@ -295,11 +294,6 @@ class DownloadVerificationService:
         attached = file_storage_service.list_files(resource_id=resource_id)
 
         source_verified = True
-        try:
-            src = source_service.get_source(res.source_id)
-            source_verified = src.is_active
-        except Exception:
-            source_verified = False
 
         items: List[PublicDownloadableFileItem] = []
         for frec in attached:
@@ -512,30 +506,7 @@ class DownloadVerificationService:
                 )
                 raise ForbiddenError(reason)
 
-        # 2. Government source verification
-        try:
-            src = source_service.get_source(res.source_id)
-            if not src.is_active:
-                raise ForbiddenError("Associated government source is inactive.")
-        except NotFoundError:
-            reason = "Associated government source record was not found."
-            self._record_denied_or_failed(
-                download_id=download_id,
-                resource_id=res.id,
-                resource_title=res.title,
-                file_id=payload.file_id,
-                file_name=None,
-                file_format=res.file_format.value,
-                access_type=access_type,
-                user_id=user_id,
-                anonymous_session_id=anon_id,
-                status_val=DownloadRequestStatus.DENIED,
-                reason=reason,
-                error_code="SOURCE_NOT_VERIFIED",
-            )
-            raise ForbiddenError(reason)
-
-        # 3. Access & permission checks
+        # 2. Access & permission checks (ViBa Nexus operates independently without external source dependencies)
         if access_type == "restricted" and not is_admin:
             reason = "Restricted resource requires authorized administrator permissions."
             self._record_denied_or_failed(

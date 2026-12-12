@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import Script from 'next/script';
 import { CheckCircle2, CreditCard, ShieldCheck } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { useAuth } from '@/context/AuthContext';
 import type { PlanCode, SubscriptionPlanConfig } from '@/types';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Button } from '@/components/ui/Button';
@@ -11,11 +13,35 @@ import { Card } from '@/components/ui/Card';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
+interface RazorpaySuccessResponse {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailedResponse {
+  error?: {
+    description?: string;
+    reason?: string;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, handler: (resp: RazorpayFailedResponse) => void) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
 export default function SubscriptionsPage() {
+  const { user } = useAuth();
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
-  const [selectedPlan, setSelectedPlan] = useState<PlanCode>('basic');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'debit_card' | 'credit_card' | 'net_banking'>('upi');
-  const [orderInfo, setOrderInfo] = useState<{ order_id: string; amount_inr: number; plan_code: string } | null>(null);
+  const [processingPlan, setProcessingPlan] = useState<PlanCode | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,52 +66,109 @@ export default function SubscriptionsPage() {
     setError(null);
     setStatusMsg(null);
     try {
-      const sub = await apiClient.subscriptions.activateFreeTrial();
+      const token = (await user?.getIdToken()) || undefined;
+      const sub = await apiClient.subscriptions.activateFreeTrial(token);
       setStatusMsg(`Free Trial activated! Valid until ${sub.expires_at.slice(0, 10)} (${sub.daily_download_limit} file/day).`);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Free trial activation failed. Complete KYC verification first.');
     }
   };
 
-  const handleCreateOrder = async (planCode: PlanCode) => {
+  const handleCheckout = async (plan: SubscriptionPlanConfig) => {
     setError(null);
     setStatusMsg(null);
-    setSelectedPlan(planCode);
-    if (planCode === 'free_trial') {
+
+    if (plan.plan_code === 'free_trial') {
       await handleActivateTrial();
       return;
     }
-    try {
-      const order = await apiClient.subscriptions.createOrder({
-        plan_code: planCode,
-        payment_method: paymentMethod,
-      });
-      setOrderInfo(order);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Order creation failed. Ensure your KYC is Admin-approved.');
-    }
-  };
 
-  const handleConfirmPayment = async (outcome: 'paid' | 'failed') => {
-    if (!orderInfo) return;
-    setError(null);
+    const razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (!razorpayKey) {
+      setError('Razorpay Key ID is not configured. Set NEXT_PUBLIC_RAZORPAY_KEY_ID in .env.local.');
+      return;
+    }
+
+    if (!window.Razorpay) {
+      setError('Razorpay Checkout script is still loading. Please try again in a moment.');
+      return;
+    }
+
+    setProcessingPlan(plan.plan_code);
     try {
-      const res = await apiClient.subscriptions.verifyPayment({
-        order_id: orderInfo.order_id,
-        transaction_id: `TXN_${Date.now()}`,
-        payment_status: outcome,
-      });
-      setOrderInfo(null);
-      setStatusMsg(
-        `Payment confirmed! Receipt ${res.payment.receipt_number}. ${res.subscription.plan_name} active until ${res.subscription.expires_at.slice(0, 10)}.`
+      const token = (await user?.getIdToken()) || undefined;
+      const order = await apiClient.razorpay.createOrder(
+        {
+          amount: Math.round(plan.price_inr * 100),
+          currency: 'INR',
+          plan_code: plan.plan_code,
+          payment_method: paymentMethod,
+        },
+        token
       );
+
+      const rzp = new window.Razorpay({
+        key: razorpayKey,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'ViBa Nexus',
+        description: `${plan.name} Subscription (${plan.validity_days} days)`,
+        order_id: order.order_id,
+        prefill: {
+          name: user?.displayName || undefined,
+          email: user?.email || undefined,
+        },
+        theme: {
+          color: '#0095FF',
+        },
+        modal: {
+          ondismiss: () => {
+            setProcessingPlan(null);
+            setError('Payment checkout was cancelled.');
+          },
+        },
+        handler: async (response: RazorpaySuccessResponse) => {
+          try {
+            const verified = await apiClient.razorpay.verifyPayment(
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                internal_order_id: order.internal_order_id,
+              },
+              token
+            );
+            if (verified.subscription && verified.payment) {
+              setStatusMsg(
+                `Payment verified! Receipt ${verified.payment.receipt_number}. ${verified.subscription.plan_name} active until ${verified.subscription.expires_at.slice(0, 10)}.`
+              );
+            } else {
+              setStatusMsg(`Payment verified! Payment ID: ${verified.razorpay_payment_id}`);
+            }
+          } catch (verifyErr) {
+            setError(verifyErr instanceof ApiClientError ? verifyErr.message : 'Payment signature verification failed.');
+          } finally {
+            setProcessingPlan(null);
+          }
+        },
+      });
+
+      rzp.on('payment.failed', (resp: RazorpayFailedResponse) => {
+        setProcessingPlan(null);
+        setError(resp?.error?.description || resp?.error?.reason || 'Razorpay payment failed.');
+      });
+
+      rzp.open();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Payment verification failed.');
+      setProcessingPlan(null);
+      setError(err instanceof ApiClientError ? err.message : 'Order creation failed. Ensure your KYC is Admin-approved.');
     }
   };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
+
       <div className="mb-3">
         <Breadcrumb items={[{ label: 'Home', href: '/' }, { label: 'Subscription Plans' }]} />
       </div>
@@ -167,32 +250,18 @@ export default function SubscriptionsPage() {
               <Button
                 className="mt-6 w-full"
                 variant={p.plan_code === 'free_trial' ? 'outline' : 'primary'}
-                onClick={() => void handleCreateOrder(p.plan_code)}
+                disabled={processingPlan === p.plan_code}
+                onClick={() => void handleCheckout(p)}
               >
-                {p.plan_code === 'free_trial' ? 'Activate Free Trial' : `Subscribe (₹${p.price_inr})`}
+                {processingPlan === p.plan_code
+                  ? 'Opening Razorpay...'
+                  : p.plan_code === 'free_trial'
+                    ? 'Activate Free Trial'
+                    : `Pay with Razorpay (₹${p.price_inr})`}
               </Button>
             </Card>
           ))}
         </div>
-      )}
-
-      {orderInfo && (
-        <Card className="mt-6 border-navy/20 bg-surface-muted p-5 text-xs">
-          <h2 className="text-sm font-semibold text-navy">
-            Complete Payment — Order {orderInfo.order_id} ({selectedPlan.toUpperCase()})
-          </h2>
-          <p className="mt-1 text-ink-muted">
-            Total Payable: <strong>₹{orderInfo.amount_inr}</strong> via <strong>{paymentMethod.replace(/_/g, ' ').toUpperCase()}</strong>
-          </p>
-          <div className="mt-3 flex gap-2">
-            <Button size="sm" onClick={() => void handleConfirmPayment('paid')}>
-              Verify & Complete Payment
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void handleConfirmPayment('failed')}>
-              Cancel / Simulate Failed Payment
-            </Button>
-          </div>
-        </Card>
       )}
     </div>
   );

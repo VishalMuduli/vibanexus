@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Bookmark, Check, Copy, ExternalLink, Eye, History, Share2 } from 'lucide-react';
-import { apiClient, ApiClientError } from '@/lib/api-client';
+import { ArrowLeft, Bookmark, Check, Copy, Eye, History, Share2 } from 'lucide-react';
+import { apiClient, ApiClientError, type ResourceSeoRecordItem } from '@/lib/api-client';
 import { ResourceDownloadSection } from '@/components/downloads/ResourceDownloadSection';
+import { ResourceCard } from '@/components/cards/ResourceCard';
 import { useAuth } from '@/context/AuthContext';
 import type { CatalogueResource, ResourceUpdateRecord } from '@/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -22,9 +23,30 @@ export default function ResourceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [publishedVer, setPublishedVer] = useState<{
+    current_version: string;
+    published_at: string;
+    version_description?: string | null;
+  } | null>(null);
+  const [relatedResources, setRelatedResources] = useState<
+    Array<CatalogueResource & { relation_reasons?: string[] }>
+  >([]);
+  const [seoRecord, setSeoRecord] = useState<ResourceSeoRecordItem | null>(null);
 
   useEffect(() => {
     if (!params?.id) return;
+    apiClient.resourceUpdates
+      .getPublicPublishedVersion(params.id)
+      .then(setPublishedVer)
+      .catch(() => setPublishedVer(null));
+    apiClient.publicDiscovery
+      .getRelated(params.id)
+      .then(setRelatedResources)
+      .catch(() => setRelatedResources([]));
+    apiClient.publicDiscovery
+      .getResourceSeo(params.id)
+      .then(setSeoRecord)
+      .catch(() => setSeoRecord(null));
     apiClient
       .getResource(params.id)
       .then((res) => {
@@ -123,8 +145,8 @@ export default function ResourceDetailPage() {
 
         <dl className="mt-6 grid gap-4 border-t border-surface-border pt-5 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs font-medium uppercase text-ink-muted">Source Agency</dt>
-            <dd className="mt-1 font-medium text-navy">{resource.source_agency}</dd>
+            <dt className="text-xs font-medium uppercase text-ink-muted">Publisher</dt>
+            <dd className="mt-1 font-medium text-navy">{resource.source_agency || 'ViBa Nexus'}</dd>
           </div>
           <div>
             <dt className="text-xs font-medium uppercase text-ink-muted">Licence</dt>
@@ -164,8 +186,11 @@ export default function ResourceDetailPage() {
           <div>
             <dt className="text-xs font-medium uppercase text-ink-muted">Publication & Version</dt>
             <dd className="mt-1 text-ink">
-              {resource.publication_date || 'N/A'} (v{resource.version || '1.0'})
+              {resource.publication_date || 'N/A'} (v{publishedVer?.current_version || resource.version || '1.0'})
             </dd>
+            {publishedVer?.version_description ? (
+              <p className="mt-1 text-xs text-ink-muted">{publishedVer.version_description}</p>
+            ) : null}
           </div>
           <div>
             <dt className="text-xs font-medium uppercase text-ink-muted">Last Catalogue Update</dt>
@@ -184,15 +209,6 @@ export default function ResourceDetailPage() {
               <Eye className="h-4 w-4" /> Preview Resource
             </Link>
           ) : null}
-
-          <a
-            href={resource.original_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-4 py-2 text-sm font-medium text-navy hover:border-teal"
-          >
-            Visit Official Source <ExternalLink className="h-4 w-4" />
-          </a>
 
           {user ? (
             <button
@@ -246,6 +262,70 @@ export default function ResourceDetailPage() {
           </div>
         </Card>
       ) : null}
+
+      {relatedResources.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-navy">Related Resources</h2>
+            <Link href="/explore" className="text-xs font-medium text-teal hover:underline">
+              Explore all resources
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {relatedResources.map((rel) => (
+              <div key={rel.id} className="flex flex-col gap-1.5">
+                <ResourceCard resource={rel} />
+                {rel.relation_reasons && rel.relation_reasons.length > 0 ? (
+                  <div className="flex flex-wrap gap-1 px-1">
+                    {rel.relation_reasons.map((reason) => (
+                      <span
+                        key={reason}
+                        className="rounded-full bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-medium text-[#64748B] ring-1 ring-[#E2E8F0]"
+                      >
+                        {reason}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'Dataset',
+            name: seoRecord?.seo_title || resource.title,
+            description: seoRecord?.meta_description || resource.description || '',
+            url: seoRecord?.canonical_url || `https://vibanexus.vercel.app/resource/${resource.id}`,
+            keywords: [
+              resource.category,
+              ...(resource.tags || []),
+              ...(seoRecord?.secondary_keywords || []),
+            ].filter(Boolean),
+            spatialCoverage: resource.state
+              ? {
+                  '@type': 'Place',
+                  name: [resource.district, resource.state, 'India'].filter(Boolean).join(', '),
+                }
+              : undefined,
+            version: publishedVer?.current_version || undefined,
+            dateModified: publishedVer?.published_at || resource.updated_at || undefined,
+            distribution: resource.file_format
+              ? [
+                  {
+                    '@type': 'DataDownload',
+                    encodingFormat: resource.file_format,
+                  },
+                ]
+              : undefined,
+          }),
+        }}
+      />
     </div>
   );
 }

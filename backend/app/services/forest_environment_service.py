@@ -26,7 +26,7 @@ from app.models.resource import (
 )
 from app.services.catalogue_service import catalogue_service
 from app.services.firebase_service import firebase_service
-from app.services.government_connector_service import _validate_safe_external_url
+from app.services.download_verification_service import _is_safe_external_url as _validate_safe_external_url
 
 try:
     from shapely.geometry import shape

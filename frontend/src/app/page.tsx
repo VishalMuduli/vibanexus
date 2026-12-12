@@ -16,10 +16,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
-import type { CatalogueResource, GovernmentSource } from '@/types';
+import type { CatalogueResource } from '@/types';
 import { SearchBar } from '@/components/search/SearchBar';
 import { CategoryCard } from '@/components/cards/CategoryCard';
-import { SourceCard } from '@/components/cards/SourceCard';
 import { ResourceCard } from '@/components/cards/ResourceCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
@@ -101,16 +100,10 @@ const WHY_VIBA_FEATURES = [
 export default function HomePage() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
   const [featuredResources, setFeaturedResources] = useState<CatalogueResource[]>([]);
   const [loadingResources, setLoadingResources] = useState(true);
 
   useEffect(() => {
-    apiClient
-      .listSources(true)
-      .then(setSources)
-      .catch(() => setSources([]));
-
     apiClient
       .getFeaturedResources(6)
       .then(setFeaturedResources)
@@ -177,36 +170,6 @@ export default function HomePage() {
               <CategoryCard key={card.href} {...card} />
             ))}
           </div>
-        </div>
-      </section>
-
-      {/* C. Explore by Government Source */}
-      <section id="sources" className="border-b border-surface-border bg-white py-14">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-8 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <h2>Explore by Government Source</h2>
-              <p className="mt-1 text-sm text-ink-muted">
-                Official Indian agencies and open-data portals registered centrally in ViBa Nexus.
-              </p>
-            </div>
-            <Link href="/explore" className="text-sm font-semibold text-teal-dark hover:underline">
-              Browse all sources &rarr;
-            </Link>
-          </div>
-
-          {sources.length === 0 ? (
-            <EmptyState
-              title="Connecting to Government Source Registry"
-              description="Start the FastAPI backend to load the centrally registered official government agencies."
-            />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {sources.map((src) => (
-                <SourceCard key={src.id} source={src} />
-              ))}
-            </div>
-          )}
         </div>
       </section>
 

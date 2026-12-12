@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Optional Connector Keys
     DATA_GOV_IN_API_KEY: str = ""
 
+    # Razorpay Payment Gateway
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+
     # Server-side Super Admin Allowlist (never exposed to public frontend)
     SUPER_ADMIN_EMAILS: str = "mudulivishal6@gmail.com"
 

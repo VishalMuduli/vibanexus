@@ -37,7 +37,6 @@ const NAV_TABS: Array<{ id: AnalyticsTab; label: string; href: string }> = [
   { id: 'overview', label: 'Overview', href: '/admin/analytics/overview' },
   { id: 'resources', label: 'Resources', href: '/admin/analytics/resources' },
   { id: 'downloads', label: 'Downloads', href: '/admin/analytics/downloads' },
-  { id: 'sources', label: 'Gov Sources', href: '/admin/analytics/sources' },
   { id: 'users', label: 'Users', href: '/admin/analytics/users' },
   { id: 'storage', label: 'Storage', href: '/admin/analytics/storage' },
   { id: 'gis', label: 'GIS', href: '/admin/analytics/gis' },
@@ -268,13 +267,7 @@ export function AnalyticsSuiteView({ activeTab = 'overview' }: { activeTab?: Ana
             </Card>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Card className="p-4 text-xs">
-              <p className="font-semibold text-navy">Government Sources</p>
-              <p className="mt-1 text-ink-muted">
-                {overview.metrics.total_verified_government_sources} verified of {overview.metrics.total_government_sources} total
-              </p>
-            </Card>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Card className="p-4 text-xs">
               <p className="font-semibold text-navy">Resource View Tracking</p>
               <p className="mt-1 text-ink-muted">
@@ -379,7 +372,6 @@ export function AnalyticsSuiteView({ activeTab = 'overview' }: { activeTab?: Ana
               >
                 <option value="resources">Resource Catalogue</option>
                 <option value="downloads">Downloads</option>
-                <option value="government_sources">Government Sources</option>
                 <option value="storage">File Storage</option>
               </select>
               <select

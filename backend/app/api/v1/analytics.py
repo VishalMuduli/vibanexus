@@ -88,11 +88,6 @@ async def analytics_download_trends(
     return analytics_service.get_trends(preset=preset, start_date=start_date, end_date=end_date)
 
 
-@admin_router.get("/government-sources")
-async def analytics_sources():
-    return analytics_service.get_source_analytics()
-
-
 @admin_router.get("/users")
 async def analytics_users():
     return analytics_service.get_user_analytics()

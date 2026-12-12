@@ -13,7 +13,6 @@ from app.models.satellite_data import (
     SatelliteProductUpdate,
 )
 from app.services.satellite_data_service import satellite_data_service
-from app.services.source_service import source_service
 
 public_router = APIRouter(prefix="/satellite-data", tags=["Satellite Data Library"])
 admin_router = APIRouter(
@@ -109,7 +108,7 @@ async def list_satellite_categories():
 
 @public_router.get("/sources")
 async def list_satellite_sources():
-    return source_service.list_sources(active_only=True)
+    return []
 
 
 @public_router.get("/{resource_id}", response_model=SatelliteProductRecord)

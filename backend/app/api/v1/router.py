@@ -4,24 +4,23 @@ from app.api.v1 import (
     ai,
     analytics,
     categories,
-    connectors,
-    data_gov_in,
     download_verification,
     downloads,
     files,
     forest_environment,
     gis,
     gis_data,
-    government_connectors,
     government_documents,
     health,
     india_gis,
     map_preview,
     maps,
+    razorpay,
+    resource_updates,
     resources,
     satellite_data,
     search,
-    sources,
+    seo,
     subscriptions,
     toposheets,
     users,
@@ -29,9 +28,10 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(health.router)
-api_router.include_router(sources.router)
 api_router.include_router(categories.router)
 api_router.include_router(resources.router)
+api_router.include_router(resource_updates.public_router)
+api_router.include_router(resource_updates.admin_router)
 api_router.include_router(toposheets.public_router)
 api_router.include_router(toposheets.admin_router)
 api_router.include_router(gis_data.public_router)
@@ -45,23 +45,21 @@ api_router.include_router(maps.export_router)
 api_router.include_router(maps.admin_router)
 api_router.include_router(india_gis.public_router)
 api_router.include_router(india_gis.admin_router)
-api_router.include_router(government_connectors.public_router)
-api_router.include_router(government_connectors.admin_router)
-api_router.include_router(data_gov_in.public_router)
-api_router.include_router(data_gov_in.admin_router)
 api_router.include_router(forest_environment.public_router)
 api_router.include_router(forest_environment.admin_router)
 api_router.include_router(map_preview.public_router)
 api_router.include_router(map_preview.admin_router)
 api_router.include_router(subscriptions.public_router)
 api_router.include_router(subscriptions.admin_router)
+api_router.include_router(razorpay.router)
 api_router.include_router(files.admin_router)
 api_router.include_router(search.router)
+api_router.include_router(seo.public_router)
+api_router.include_router(seo.admin_router)
 api_router.include_router(downloads.router)
 api_router.include_router(download_verification.admin_router)
 api_router.include_router(analytics.admin_router)
 api_router.include_router(users.router)
-api_router.include_router(connectors.router)
 api_router.include_router(gis.router)
 api_router.include_router(ai.router)
 api_router.include_router(admin.router)

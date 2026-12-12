@@ -276,8 +276,7 @@ export const apiClient = {
   listCategories: (activeOnly = true) =>
     request<ResourceCategoryItem[]>(`/categories?active_only=${activeOnly}`),
 
-  listSources: (activeOnly = false) =>
-    request<GovernmentSource[]>(`/sources?active_only=${activeOnly}`),
+  listSources: (_activeOnly = false): Promise<GovernmentSource[]> => Promise.resolve([]),
 
   listResources: (params: ResourceQueryParams = {}) =>
     request<PaginatedResponse<CatalogueResource>>(`/resources${toQueryString(params)}`),
@@ -1286,6 +1285,45 @@ export const apiClient = {
       ),
   },
 
+  razorpay: {
+    createOrder: (
+      payload: { amount: number; currency?: string; receipt?: string; plan_code?: PlanCode; payment_method?: string },
+      token?: string
+    ) =>
+      request<{
+        order_id: string;
+        amount: number;
+        currency: string;
+        receipt?: string;
+        internal_order_id?: string;
+      }>('/create-order', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    verifyPayment: (
+      payload: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+        internal_order_id?: string;
+      },
+      token?: string
+    ) =>
+      request<{
+        verified: boolean;
+        status: string;
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        payment?: PaymentTransactionRecord;
+        subscription?: UserSubscriptionRecord;
+      }>('/verify-payment', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
+
   subscriptions: {
     listPlans: () => request<SubscriptionPlanConfig[]>('/subscriptions/plans'),
     getDashboard: (token?: string) => request<UserDashboardSummary>('/subscriptions/dashboard', { token }),
@@ -1765,7 +1803,242 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }),
   },
+  resourceUpdates: {
+    getPublicPublishedVersion: (resourceId: string) =>
+      request<{
+        resource_id: string;
+        current_version: string;
+        published_at: string;
+        version_description?: string | null;
+        file_formats: string[];
+      }>(`/resources/${encodeURIComponent(resourceId)}/published-version`),
+    list: (
+      params: { approval_status?: string; verification_status?: string; resource_id?: string; q?: string; page?: number } = {},
+      token?: string
+    ) => {
+      const sp = new URLSearchParams();
+      if (params.approval_status) sp.set('approval_status', params.approval_status);
+      if (params.verification_status) sp.set('verification_status', params.verification_status);
+      if (params.resource_id) sp.set('resource_id', params.resource_id);
+      if (params.q) sp.set('q', params.q);
+      if (params.page) sp.set('page', String(params.page));
+      const qs = sp.toString();
+      return request<{ items: ResourceUpdateRecordItem[]; total: number; page: number; page_size: number }>(
+        `/admin/resource-updates${qs ? `?${qs}` : ''}`,
+        { token }
+      );
+    },
+    create: (
+      payload: {
+        resource_id: string;
+        update_type: string;
+        new_version: string;
+        update_description: string;
+        update_reason?: string;
+        updated_metadata?: Record<string, unknown>;
+        associated_file_ids?: string[];
+        internal_remarks?: string;
+      },
+      token?: string
+    ) =>
+      request<ResourceUpdateRecordItem>('/admin/resource-updates', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    get: (updateId: string, token?: string) =>
+      request<ResourceUpdateRecordItem>(`/admin/resource-updates/${encodeURIComponent(updateId)}`, { token }),
+    verify: (updateId: string, token?: string) =>
+      request<ResourceUpdateRecordItem>(`/admin/resource-updates/${encodeURIComponent(updateId)}/verify`, {
+        method: 'POST',
+        token,
+      }),
+    approve: (updateId: string, payload: { notes?: string; publish_immediately?: boolean } = {}, token?: string) =>
+      request<ResourceUpdateRecordItem>(`/admin/resource-updates/${encodeURIComponent(updateId)}/approve`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    reject: (updateId: string, notes: string, token?: string) =>
+      request<ResourceUpdateRecordItem>(`/admin/resource-updates/${encodeURIComponent(updateId)}/reject`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ notes }),
+      }),
+    requestCorrection: (updateId: string, notes: string, token?: string) =>
+      request<ResourceUpdateRecordItem>(
+        `/admin/resource-updates/${encodeURIComponent(updateId)}/request-correction`,
+        { method: 'POST', token, body: JSON.stringify({ notes }) }
+      ),
+    listVersions: (resourceId?: string, token?: string) =>
+      request<TrackedResourceVersionItem[]>(
+        resourceId
+          ? `/admin/resources/${encodeURIComponent(resourceId)}/versions`
+          : '/admin/resource-updates/versions',
+        { token }
+      ),
+    restoreVersion: (resourceId: string, versionId: string, token?: string) =>
+      request<TrackedResourceVersionItem>(
+        `/admin/resources/${encodeURIComponent(resourceId)}/versions/${encodeURIComponent(versionId)}/restore`,
+        { method: 'POST', token }
+      ),
+    listNotifications: (token?: string) =>
+      request<Array<{ notification_id: string; event_type: string; update_id: string; resource_id: string; title: string; message: string; created_at: string }>>(
+        '/admin/resource-updates/notifications',
+        { token }
+      ),
+    getSettings: (token?: string) =>
+      request<ResourceUpdateSettingsConfig>('/admin/resource-updates/settings', { token }),
+    updateSettings: (payload: ResourceUpdateSettingsConfig, token?: string) =>
+      request<ResourceUpdateSettingsConfig>('/admin/resource-updates/settings', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
+  publicDiscovery: {
+    listCategories: () =>
+      request<Array<{ slug: string; name: string; resource_count: number }>>('/public/categories'),
+    getCategory: (slug: string) =>
+      request<{ slug: string; name: string; resource_count: number; formats: string[]; resources: CatalogueResource[] }>(
+        `/public/categories/${encodeURIComponent(slug)}`
+      ),
+    listFormats: () =>
+      request<Array<{ slug: string; name: string; resource_count: number }>>('/public/formats'),
+    getFormat: (slug: string) =>
+      request<{ slug: string; name: string; resource_count: number; resources: CatalogueResource[] }>(
+        `/public/formats/${encodeURIComponent(slug)}`
+      ),
+    getRelated: (resourceId: string) =>
+      request<Array<CatalogueResource & { relation_reasons?: string[] }>>(
+        `/public/resources/${encodeURIComponent(resourceId)}/related`
+      ),
+    getResourceSeo: (resourceId: string) =>
+      request<ResourceSeoRecordItem>(`/public/resources/${encodeURIComponent(resourceId)}/seo`),
+  },
+  adminSeo: {
+    getOverview: (token?: string) => request<Record<string, unknown>>('/admin/seo/overview', { token }),
+    listResources: (token?: string) =>
+      request<Array<{ resource_id: string; title: string; resource_status: string; seo: ResourceSeoRecordItem }>>(
+        '/admin/seo/resources',
+        { token }
+      ),
+    getResourceSeo: (resourceId: string, token?: string) =>
+      request<ResourceSeoRecordItem>(`/admin/seo/resources/${encodeURIComponent(resourceId)}`, { token }),
+    updateResourceSeo: (resourceId: string, payload: Partial<ResourceSeoRecordItem>, token?: string) =>
+      request<ResourceSeoRecordItem>(`/admin/seo/resources/${encodeURIComponent(resourceId)}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    suggestResourceSeo: (resourceId: string, token?: string) =>
+      request<ResourceSeoRecordItem>(`/admin/seo/resources/${encodeURIComponent(resourceId)}/suggest`, {
+        method: 'POST',
+        token,
+      }),
+    resetResourceSeo: (resourceId: string, token?: string) =>
+      request<ResourceSeoRecordItem>(`/admin/seo/resources/${encodeURIComponent(resourceId)}/reset`, {
+        method: 'POST',
+        token,
+      }),
+    getSettings: (token?: string) => request<SeoSettingsConfigItem>('/admin/seo/settings', { token }),
+    updateSettings: (payload: SeoSettingsConfigItem, token?: string) =>
+      request<SeoSettingsConfigItem>('/admin/seo/settings', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    listRedirects: (token?: string) =>
+      request<Array<{ redirect_id: string; old_path: string; new_path: string; redirect_type: number; created_at: string }>>(
+        '/admin/seo/redirects',
+        { token }
+      ),
+    createRedirect: (payload: { old_path: string; new_path: string; redirect_type?: number; resource_id?: string }, token?: string) =>
+      request('/admin/seo/redirects', { method: 'POST', token, body: JSON.stringify(payload) }),
+    getValidation: (token?: string) => request<Record<string, unknown> | null>('/admin/seo/validation', { token }),
+    runValidation: (token?: string) => request<Record<string, unknown>>('/admin/seo/validation/run', { method: 'POST', token }),
+  },
 };
+
+export interface ResourceSeoRecordItem {
+  resource_id: string;
+  seo_title: string;
+  meta_description: string;
+  slug: string;
+  focus_keyword?: string | null;
+  secondary_keywords: string[];
+  social_title?: string | null;
+  social_description?: string | null;
+  social_image?: string | null;
+  canonical_url: string;
+  indexing_enabled: boolean;
+  follow_links: boolean;
+  seo_status: string;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SeoSettingsConfigItem {
+  site_name: string;
+  production_base_url: string;
+  default_title_template: string;
+  default_description: string;
+  default_social_image?: string | null;
+  google_verification_token?: string | null;
+  bing_verification_token?: string | null;
+  robots_disallow_paths: string[];
+  sitemap_enabled: boolean;
+  canonical_enabled: boolean;
+}
+
+export interface ResourceUpdateRecordItem {
+  update_id: string;
+  resource_id: string;
+  resource_title: string;
+  update_type: string;
+  previous_version: string;
+  new_version: string;
+  previous_version_id?: string | null;
+  new_version_id?: string | null;
+  update_description: string;
+  update_reason?: string | null;
+  metadata_changes: Record<string, { previous: unknown; new: unknown }>;
+  file_changes: Array<Record<string, unknown>>;
+  associated_file_ids: string[];
+  verification_status: string;
+  verification_details: Record<string, unknown>;
+  approval_status: string;
+  rejection_reason?: string | null;
+  correction_notes?: string | null;
+  internal_remarks?: string | null;
+  submitted_by: string;
+  submitted_at: string;
+  created_at: string;
+}
+
+export interface TrackedResourceVersionItem {
+  version_id: string;
+  resource_id: string;
+  version_number: string;
+  version_description: string;
+  previous_version_id?: string | null;
+  file_ids: string[];
+  file_names: string[];
+  file_formats: string[];
+  publication_status: string;
+  verification_status: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ResourceUpdateSettingsConfig {
+  versioning_enabled: boolean;
+  automatic_change_detection_enabled: boolean;
+  manual_verification_required: boolean;
+  approval_required: boolean;
+  in_app_notifications_enabled: boolean;
+  retention_days: number;
+}
 
 export interface AnalyticsOverviewResponse {
   reporting_period: string;

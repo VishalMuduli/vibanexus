@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CheckCircle2, FolderUp, RefreshCw, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { INDIA_STATE_LIST } from '@/lib/india-geography';
-import type { CatalogueResource, FileValidationReport, GovernmentSource, ResourceFileRecord } from '@/types';
+import type { CatalogueResource, FileValidationReport, ResourceFileRecord } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
@@ -34,7 +34,6 @@ function detectLabel(name: string): string {
 
 export default function AdminFileUploadPage() {
   const [resources, setResources] = useState<CatalogueResource[]>([]);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
   const [resourceId, setResourceId] = useState('');
   const [crs, setCrs] = useState('');
   const [isPrimary, setIsPrimary] = useState(true);
@@ -50,8 +49,7 @@ export default function AdminFileUploadPage() {
   const [pubTitle, setPubTitle] = useState('');
   const [pubDesc, setPubDesc] = useState('');
   const [pubCategory, setPubCategory] = useState('gis_data');
-  const [pubDept, setPubDept] = useState('');
-  const [pubSourceId, setPubSourceId] = useState('');
+  const [pubDept, setPubDept] = useState('ViBa Nexus');
   const [pubState, setPubState] = useState('');
   const [pubDistrict, setPubDistrict] = useState('');
   const [pubYear, setPubYear] = useState(String(new Date().getFullYear()));
@@ -63,16 +61,6 @@ export default function AdminFileUploadPage() {
     void apiClient.admin
       .listResources({ page_size: 100 })
       .then((res) => setResources(res.items))
-      .catch(() => {});
-    void apiClient
-      .listSources()
-      .then((list) => {
-        setSources(list);
-        if (list[0]) {
-          setPubSourceId(list[0].id);
-          setPubDept(list[0].name);
-        }
-      })
       .catch(() => {});
   }, []);
 
@@ -183,14 +171,12 @@ export default function AdminFileUploadPage() {
     setError(null);
     try {
       const firstFile = uploadedItems[0].result!.file;
-      const src = sources.find((s) => s.id === pubSourceId);
       const created = await apiClient.admin.createResource({
         title: pubTitle.trim(),
         description: pubDesc.trim() || `Direct uploaded geospatial resource (${firstFile.original_filename}).`,
         category: pubCategory,
-        source_id: pubSourceId || 'src-soi',
-        source_agency: src?.name || pubDept || 'ViBa Nexus Official Upload',
-        department: pubDept || undefined,
+        source_agency: pubDept.trim() || 'ViBa Nexus',
+        department: pubDept.trim() || undefined,
         state: pubState || undefined,
         district: pubDistrict || undefined,
         publication_date: pubYear ? `${pubYear}-01-01` : undefined,
@@ -472,22 +458,14 @@ export default function AdminFileUploadPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-medium text-navy">Government Source / Department</label>
-              <select
-                value={pubSourceId}
-                onChange={(e) => {
-                  setPubSourceId(e.target.value);
-                  const found = sources.find((s) => s.id === e.target.value);
-                  if (found) setPubDept(found.name);
-                }}
+              <label className="mb-1 block font-medium text-navy">Publisher / Department (Optional)</label>
+              <input
+                type="text"
+                value={pubDept}
+                onChange={(e) => setPubDept(e.target.value)}
+                placeholder="ViBa Nexus"
                 className="w-full rounded-md border border-surface-border px-3 py-2"
-              >
-                {sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label className="mb-1 block font-medium text-navy">State (Optional)</label>

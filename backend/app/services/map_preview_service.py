@@ -12,7 +12,7 @@ from app.models.map_preview import (
     MapPreviewStyle,
 )
 from app.services.catalogue_service import catalogue_service
-from app.services.data_gov_in_service import _UPLOADED_BYTES_CACHE as DGI_CACHE
+DGI_CACHE: Dict[str, bytes] = {}
 from app.services.firebase_service import firebase_service
 from app.services.forest_environment_service import _FOREST_FILE_CACHE as FOREST_CACHE
 

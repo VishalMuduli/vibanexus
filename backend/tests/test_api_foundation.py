@@ -13,20 +13,6 @@ def test_health_endpoint():
     assert data["service"] == "ViBa Nexus"
 
 
-def test_sources_registry_seeded_without_fake_datasets():
-    sources_resp = client.get("/api/v1/sources")
-    assert sources_resp.status_code == 200
-    sources = sources_resp.json()
-    assert len(sources) >= 6
-    codes = {s["short_code"] for s in sources}
-    assert {"SOI", "BHUVAN", "BHARATMAPS", "OGD", "FSI", "WRIS"}.issubset(codes)
-
-    # Catalogue starts empty rather than fabricating fake government datasets
-    res_resp = client.get("/api/v1/resources")
-    assert res_resp.status_code == 200
-    assert res_resp.json()["meta"]["total_items"] == 0
-
-
 def test_admin_requires_authentication():
     resp = client.get("/api/v1/admin/analytics")
     assert resp.status_code == 401
@@ -391,147 +377,6 @@ def test_india_gis_explorer_hierarchy_search_and_lookup():
     assert search_resp.json()["meta"]["total_items"] == 1
 
 
-def test_government_connectors_manual_workflow_and_ssrf_guard():
-    admin_headers = {"Authorization": "Bearer dev-admin-token"}
-
-    # Public directory starts empty (no fabricated sources)
-    assert client.get("/api/v1/government-sources").json() == []
-    assert client.get("/api/v1/admin/government-connectors/stats").status_code == 401
-
-    # Admin creates a department, website, and source manually
-    dept = client.post(
-        "/api/v1/admin/government-departments",
-        headers=admin_headers,
-        json={"name": "Department of Science & Technology", "government_level": "central"},
-    )
-    assert dept.status_code == 201
-
-    # SSRF guard blocks localhost URLs
-    bad_web = client.post(
-        "/api/v1/admin/government-websites",
-        headers=admin_headers,
-        json={
-            "title": "Localhost Test",
-            "department_name": "DST",
-            "official_url": "http://127.0.0.1:8080/internal",
-        },
-    )
-    assert bad_web.status_code == 400
-
-    src = client.post(
-        "/api/v1/admin/government-sources",
-        headers=admin_headers,
-        json={
-            "source_name": "Survey of India Official Portal",
-            "department_name": "Department of Science & Technology",
-            "official_website": "https://www.surveyofindia.gov.in",
-            "source_url": "https://onlinemaps.surveyofindia.gov.in",
-            "licence": "SOI Terms",
-        },
-    )
-    assert src.status_code == 201
-    source_id = src.json()["source_id"]
-
-    # Draft source must not be visible publicly
-    assert client.get("/api/v1/government-sources").json() == []
-
-    # Super admin verifies and publishes
-    assert client.post(
-        f"/api/v1/admin/government-sources/{source_id}/verify",
-        headers=admin_headers,
-    ).status_code == 200
-    assert client.post(
-        f"/api/v1/admin/government-sources/{source_id}/publish",
-        headers=admin_headers,
-    ).status_code == 200
-
-    pub = client.get("/api/v1/government-sources")
-    assert pub.status_code == 200
-    assert len(pub.json()) == 1
-    assert pub.json()[0]["admin_notes"] is None
-
-
-def test_data_gov_in_manual_workflow_upload_preview_and_bulk_import():
-    admin_headers = {"Authorization": "Bearer dev-admin-token"}
-
-    # Public endpoint starts empty (no fabricated datasets)
-    assert client.get("/api/v1/data-gov-in/datasets").json()["meta"]["total_items"] == 0
-    assert len(client.get("/api/v1/data-gov-in/categories").json()) >= 22
-
-    # Admin creates a dataset manually
-    create_resp = client.post(
-        "/api/v1/admin/data-gov-in/datasets",
-        headers=admin_headers,
-        json={
-            "title": "Odisha District Forest Cover Statistics",
-            "description": "Official district-level forest cover table from Data.gov.in.",
-            "dataset_category": "Forest and Wildlife",
-            "official_dataset_url": "https://www.data.gov.in/resource/test-forest-cover",
-            "dataset_identifier": "ogd-odisha-forest-01",
-            "publishing_department": "Ministry of Environment, Forest and Climate Change",
-            "file_format": "CSV",
-            "state": "Odisha",
-        },
-    )
-    assert create_resp.status_code == 201
-    dataset_id = create_resp.json()["dataset_id"]
-
-    # Draft dataset must not appear publicly
-    assert client.get("/api/v1/data-gov-in/datasets").json()["meta"]["total_items"] == 0
-
-    # Upload a real CSV file and verify + publish
-    csv_bytes = b"district,forest_sq_km\nSundargarh,4123\n"
-    up_resp = client.post(
-        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/upload",
-        headers=admin_headers,
-        files={"file": ("odisha_forest.csv", csv_bytes, "text/csv")},
-    )
-    assert up_resp.status_code == 200
-    assert up_resp.json()["preview_available"] is True
-
-    assert client.post(
-        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/verify",
-        headers=admin_headers,
-    ).status_code == 200
-    assert client.post(
-        f"/api/v1/admin/data-gov-in/datasets/{dataset_id}/publish",
-        headers=admin_headers,
-    ).status_code == 200
-
-    # Public preview works for uploaded CSV
-    prev = client.get(f"/api/v1/data-gov-in/datasets/{dataset_id}/preview")
-    assert prev.status_code == 200
-    assert prev.json()["columns"] == ["district", "forest_sq_km"]
-    assert prev.json()["rows"][0]["district"] == "Sundargarh"
-
-    # Bulk import dry-run detects duplicates and invalid rows
-    bulk = client.post(
-        "/api/v1/admin/data-gov-in/bulk-import",
-        headers=admin_headers,
-        json={
-            "filename": "batch.json",
-            "dry_run": True,
-            "rows": [
-                {
-                    "title": "Duplicate ID Row",
-                    "official_dataset_url": "https://www.data.gov.in/resource/dup",
-                    "publishing_department": "NIC",
-                    "dataset_identifier": "ogd-odisha-forest-01",
-                },
-                {
-                    "title": "Valid Row",
-                    "official_dataset_url": "https://www.data.gov.in/resource/valid-row",
-                    "publishing_department": "NIC",
-                    "dataset_identifier": "ogd-valid-02",
-                },
-            ],
-        },
-    )
-    assert bulk.status_code == 200
-    assert bulk.json()["valid_count"] == 1
-    assert bulk.json()["rejected_count"] == 1
-
-
 def test_forest_environment_manual_workflow_geojson_validation_and_odisha_filter():
     admin_headers = {"Authorization": "Bearer dev-admin-token"}
 
@@ -644,61 +489,6 @@ def test_admin_dashboard_summary_tasks_logs_and_search():
     srch = client.get("/api/v1/admin/search?q=Odisha", headers=admin_headers)
     assert srch.status_code == 200
     assert "resources" in srch.json()
-
-
-def test_admin_government_sources_categories_urls_and_verification_history():
-    admin_headers = {"Authorization": "Bearer dev-admin-token"}
-
-    # Create category and verify duplicate check
-    cat = client.post(
-        "/api/v1/admin/source-categories",
-        headers=admin_headers,
-        json={"name": "Survey and Mapping", "description": "Topographic and cadastral agencies"},
-    )
-    assert cat.status_code == 201
-    cat_id = cat.json()["category_id"]
-    assert client.post(
-        "/api/v1/admin/source-categories",
-        headers=admin_headers,
-        json={"name": "Survey and Mapping"},
-    ).status_code == 409
-
-    # Create source, add additional URL, record verification review
-    src = client.post(
-        "/api/v1/admin/government-sources",
-        headers=admin_headers,
-        json={
-            "source_name": "Forest Survey of India",
-            "department_name": "MoEFCC",
-            "official_website": "https://fsi.nic.in",
-            "source_url": "https://fsi.nic.in/forest-report",
-            "category": "Survey and Mapping",
-        },
-    )
-    assert src.status_code == 201
-    sid = src.json()["source_id"]
-
-    # Category in use cannot be deleted
-    assert client.delete(f"/api/v1/admin/source-categories/{cat_id}", headers=admin_headers).status_code == 409
-
-    url_resp = client.post(
-        f"/api/v1/admin/government-sources/{sid}/urls",
-        headers=admin_headers,
-        json={"title": "Data Portal", "url": "https://fsi.nic.in/data", "url_type": "Data Portal"},
-    )
-    assert url_resp.status_code == 201
-
-    rev = client.post(
-        f"/api/v1/admin/government-sources/{sid}/review",
-        headers=admin_headers,
-        json={"decision": "verified", "evidence_notes": "Official NIC domain confirmed."},
-    )
-    assert rev.status_code == 200
-    assert rev.json()["is_verified"] is True
-
-    ver_hist = client.get(f"/api/v1/admin/government-sources/verification?source_id={sid}", headers=admin_headers)
-    assert ver_hist.status_code == 200
-    assert len(ver_hist.json()) == 1
 
 
 def test_admin_resources_metadata_completeness_duplicates_versions_and_reject():
@@ -943,7 +733,7 @@ def test_super_admin_email_isolation_and_role_resolution(monkeypatch):
     from app.services.firebase_service import firebase_service
 
     # 1. Public endpoints must never expose admin emails or admin details
-    for path in ("/api/v1/health", "/api/v1/resources", "/api/v1/sources"):
+    for path in ("/api/v1/health", "/api/v1/resources", "/api/v1/categories"):
         resp = client.get(path)
         assert resp.status_code == 200
         assert "mudulivishal6@gmail.com" not in resp.text.lower()
@@ -1224,7 +1014,6 @@ def test_analytics_and_reporting_suite():
         "/api/v1/admin/analytics/trends",
         "/api/v1/admin/analytics/resources",
         "/api/v1/admin/analytics/downloads",
-        "/api/v1/admin/analytics/government-sources",
         "/api/v1/admin/analytics/users",
         "/api/v1/admin/analytics/storage",
         "/api/v1/admin/analytics/gis",
@@ -1261,3 +1050,291 @@ def test_analytics_and_reporting_suite():
         dl = client.get(f"/api/v1/admin/analytics/reports/{rep_id}/download", headers=admin_headers)
         assert dl.status_code == 200
         assert dl.content.startswith(sig)
+
+def test_removed_government_source_routes_return_404():
+    assert client.get('/api/v1/sources').status_code == 404
+    assert client.get('/api/v1/data-gov-in/datasets').status_code == 404
+    assert client.get('/api/v1/government-connectors/departments').status_code == 404
+
+
+def test_resource_update_tracking_versioning_and_restore():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Admin update routes require auth
+    assert client.get("/api/v1/admin/resource-updates").status_code == 401
+
+    # Create & publish a resource
+    r = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "District Vector Map",
+            "description": "Initial version of district vector dataset.",
+            "category": "gis_data",
+            "file_format": "GEOJSON",
+            "licence": "ViBa Open Data",
+        },
+    )
+    assert r.status_code == 201
+    rid = r.json()["id"]
+    assert client.post(
+        f"/api/v1/admin/resources/{rid}/verify-manual",
+        headers=admin_headers,
+        json={"status": "verified", "notes": "Verified"},
+    ).status_code == 200
+    assert client.post(f"/api/v1/admin/resources/{rid}/publish", headers=admin_headers).status_code == 200
+
+    # Submit update v2.0 with metadata change
+    upd = client.post(
+        "/api/v1/admin/resource-updates",
+        headers=admin_headers,
+        json={
+            "resource_id": rid,
+            "update_type": "metadata_update",
+            "new_version": "2.0",
+            "update_description": "Updated title and description for 2026 release.",
+            "updated_metadata": {"title": "District Vector Map 2026"},
+            "internal_remarks": "Confidential admin note",
+        },
+    )
+    assert upd.status_code == 201
+    uid = upd.json()["update_id"]
+    assert upd.json()["metadata_changes"]["title"]["new"] == "District Vector Map 2026"
+
+    # Draft/pending update must NOT appear on public published-version endpoint
+    pub_before = client.get(f"/api/v1/resources/{rid}/published-version")
+    assert pub_before.status_code == 200
+    assert pub_before.json()["current_version"] == "1.0"
+    assert "Confidential admin note" not in pub_before.text
+
+    # Cannot approve before verification
+    assert client.post(f"/api/v1/admin/resource-updates/{uid}/approve", headers=admin_headers, json={}).status_code == 400
+
+    # Verify, approve & publish
+    assert client.post(f"/api/v1/admin/resource-updates/{uid}/verify", headers=admin_headers).status_code == 200
+    app_resp = client.post(f"/api/v1/admin/resource-updates/{uid}/approve", headers=admin_headers, json={"publish_immediately": True})
+    assert app_resp.status_code == 200
+    ver_id = app_resp.json()["new_version_id"]
+
+    # Public endpoint now reflects v2.0 without internal remarks
+    pub_after = client.get(f"/api/v1/resources/{rid}/published-version")
+    assert pub_after.status_code == 200
+    assert pub_after.json()["current_version"] == "2.0"
+
+    # Submit v3.0 and reject it
+    rej_upd = client.post(
+        "/api/v1/admin/resource-updates",
+        headers=admin_headers,
+        json={"resource_id": rid, "update_type": "correction", "new_version": "3.0", "update_description": "Bad update"},
+    )
+    assert rej_upd.status_code == 201
+    assert client.post(
+        f"/api/v1/admin/resource-updates/{rej_upd.json()['update_id']}/reject",
+        headers=admin_headers,
+        json={"notes": "Incomplete"},
+    ).status_code == 200
+
+    # Restore v2.0 creates a new restoration version entry without erasing history
+    restored = client.post(f"/api/v1/admin/resources/{rid}/versions/{ver_id}/restore", headers=admin_headers)
+    assert restored.status_code == 200
+    assert "restored" in restored.json()["version_number"]
+    assert len(client.get(f"/api/v1/admin/resources/{rid}/versions", headers=admin_headers).json()) >= 2
+
+
+def test_seo_and_public_discovery_suite():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Create two published public resources and one draft resource
+    r1 = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Odisha Coastal Elevation DEM",
+            "description": "High-resolution digital elevation model for coastal Odisha.",
+            "category": "gis_data",
+            "file_format": "TIFF",
+            "state": "Odisha",
+            "tags": ["elevation", "coastal"],
+        },
+    )
+    assert r1.status_code == 201
+    rid1 = r1.json()["id"]
+    assert client.post(f"/api/v1/admin/resources/{rid1}/verify-manual", headers=admin_headers, json={"status": "verified", "notes": "ok"}).status_code == 200
+    assert client.post(f"/api/v1/admin/resources/{rid1}/publish", headers=admin_headers).status_code == 200
+
+    r2 = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Odisha River Basin GeoTIFF",
+            "description": "River basin raster dataset for Odisha.",
+            "category": "gis_data",
+            "file_format": "TIFF",
+            "state": "Odisha",
+            "tags": ["river", "coastal"],
+        },
+    )
+    assert r2.status_code == 201
+    rid2 = r2.json()["id"]
+    assert client.post(f"/api/v1/admin/resources/{rid2}/verify-manual", headers=admin_headers, json={"status": "verified", "notes": "ok"}).status_code == 200
+    assert client.post(f"/api/v1/admin/resources/{rid2}/publish", headers=admin_headers).status_code == 200
+
+    r_draft = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Unpublished Internal Layer",
+            "description": "Should never appear in public discovery or sitemap.",
+            "category": "gis_data",
+            "file_format": "SHP",
+        },
+    )
+    assert r_draft.status_code == 201
+    rid_draft = r_draft.json()["id"]
+
+    r_noindex = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Published Noindex Dataset",
+            "description": "Published but excluded from search engine indexing.",
+            "category": "gis_data",
+            "file_format": "PDF",
+        },
+    )
+    assert r_noindex.status_code == 201
+    rid_noindex = r_noindex.json()["id"]
+    assert client.post(f"/api/v1/admin/resources/{rid_noindex}/verify-manual", headers=admin_headers, json={"status": "verified", "notes": "ok"}).status_code == 200
+    assert client.post(f"/api/v1/admin/resources/{rid_noindex}/publish", headers=admin_headers).status_code == 200
+    assert client.patch(
+        f"/api/v1/admin/seo/resources/{rid_noindex}",
+        headers=admin_headers,
+        json={"indexing_enabled": False},
+    ).status_code == 200
+
+    # Public categories & formats
+    cats = client.get("/api/v1/public/categories")
+    assert cats.status_code == 200
+    assert any(c["slug"] == "gis_data" for c in cats.json())
+
+    fmts = client.get("/api/v1/public/formats")
+    assert fmts.status_code == 200
+    assert any(f["slug"] == "tiff" for f in fmts.json())
+
+    # Public search
+    srch = client.get("/api/v1/public/search", params={"q": "Coastal Elevation"})
+    assert srch.status_code == 200
+    srch_ids = [item["id"] for item in srch.json()["items"]]
+    assert rid1 in srch_ids
+    assert rid_draft not in srch_ids
+
+    # Related resources
+    rel = client.get(f"/api/v1/public/resources/{rid1}/related")
+    assert rel.status_code == 200
+    rel_ids = [item["id"] for item in rel.json()]
+    assert rid2 in rel_ids
+    assert rel.json()[0]["relation_reasons"]
+
+    # Sitemap entries exclude draft and noindex
+    sm = client.get("/api/v1/public/seo/sitemap-entries")
+    assert sm.status_code == 200
+    sm_ids = [entry["resource_id"] for entry in sm.json()["resources"]]
+    assert rid1 in sm_ids
+    assert rid2 in sm_ids
+    assert rid_draft not in sm_ids
+    assert rid_noindex not in sm_ids
+
+    # Slug change automatically creates a 301 redirect
+    initial_seo = client.get(f"/api/v1/admin/seo/resources/{rid1}", headers=admin_headers)
+    assert initial_seo.status_code == 200
+    old_slug = initial_seo.json()["slug"]
+    upd_seo = client.patch(
+        f"/api/v1/admin/seo/resources/{rid1}",
+        headers=admin_headers,
+        json={"slug": "odisha-coastal-elevation-dem-v2"},
+    )
+    assert upd_seo.status_code == 200
+    redirects = client.get("/api/v1/admin/seo/redirects", headers=admin_headers)
+    assert redirects.status_code == 200
+    assert any(
+        rd["old_path"] == f"/resources/{old_slug}" and rd["new_path"] == f"/resource/{rid1}" and rd["redirect_type"] == 301
+        for rd in redirects.json()
+    )
+
+    # Overview & validation
+    ov = client.get("/api/v1/admin/seo/overview", headers=admin_headers)
+    assert ov.status_code == 200
+    assert ov.json()["search_console_status"] == "not_connected"
+    assert ov.json()["excluded_from_indexing"] >= 1
+
+    val = client.post("/api/v1/admin/seo/validation/run", headers=admin_headers)
+    assert val.status_code == 200
+    assert val.json()["total_checked"] >= 2
+
+
+def test_razorpay_checkout_endpoints(monkeypatch):
+    import hashlib
+    import hmac
+    import razorpay as rzp_sdk
+    from app.core.config import get_settings
+
+    # Ensure minimum amount validation (< 100 paise -> 400)
+    low = client.post("/api/create-order", json={"amount": 50, "currency": "INR"})
+    assert low.status_code == 400
+
+    # Mock Razorpay order creation API call
+    class DummyOrderApi:
+        def create(self, data):
+            return {
+                "id": "order_test_123456",
+                "amount": data["amount"],
+                "currency": data["currency"],
+                "receipt": data["receipt"],
+            }
+
+    class DummyClient:
+        def __init__(self, auth=None):
+            self.order = DummyOrderApi()
+
+    monkeypatch.setattr(rzp_sdk, "Client", DummyClient)
+
+    order_resp = client.post(
+        "/api/create-order",
+        json={"amount": 34900, "currency": "INR", "receipt": "rcpt_test_1"},
+    )
+    assert order_resp.status_code == 200
+    order_data = order_resp.json()
+    assert order_data["order_id"] == "order_test_123456"
+    assert order_data["amount"] == 34900
+    assert order_data["currency"] == "INR"
+
+    # Missing fields -> 400
+    missing = client.post("/api/verify-payment", json={"razorpay_order_id": "order_test_123456"})
+    assert missing.status_code == 400
+
+    # Signature mismatch -> 400
+    bad_sig = client.post(
+        "/api/verify-payment",
+        json={
+            "razorpay_order_id": "order_test_123456",
+            "razorpay_payment_id": "pay_test_999",
+            "razorpay_signature": "invalid_sig",
+        },
+    )
+    assert bad_sig.status_code == 400
+
+    # Valid HMAC-SHA256 signature -> 200 verified
+    secret = get_settings().RAZORPAY_KEY_SECRET
+    msg = b"order_test_123456|pay_test_999"
+    valid_sig = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    ok = client.post(
+        "/api/verify-payment",
+        json={
+            "razorpay_order_id": "order_test_123456",
+            "razorpay_payment_id": "pay_test_999",
+            "razorpay_signature": valid_sig,
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["verified"] is True
+    assert ok.json()["razorpay_payment_id"] == "pay_test_999"

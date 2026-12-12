@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Globe, Plus, RefreshCw, Upload } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { GovernmentDocumentRecord } from '@/types';
 import { DataTable } from '@/components/ui/DataTable';
@@ -37,12 +37,6 @@ export default function AdminGovernmentDocumentsPage() {
           className="rounded-md border border-surface-border bg-white px-3 py-2 text-sm sm:w-72"
         />
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/government-documents/sources" className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-3 py-2 text-xs font-medium text-navy hover:border-teal">
-            <Globe className="h-3.5 w-3.5 text-teal" /> Sources
-          </Link>
-          <Link href="/admin/government-documents/connectors" className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-3 py-2 text-xs font-medium text-navy hover:border-teal">
-            <RefreshCw className="h-3.5 w-3.5 text-teal" /> Connectors
-          </Link>
           <Link href="/admin/government-documents/import" className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-3 py-2 text-xs font-medium text-navy hover:border-teal">
             <Upload className="h-3.5 w-3.5 text-teal" /> Import
           </Link>

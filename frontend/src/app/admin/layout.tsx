@@ -30,11 +30,9 @@ import { Breadcrumb } from '@/components/ui/Breadcrumb';
 
 const ADMIN_ITEMS = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard, superOnly: false },
-  { href: '/admin/government-sources', label: 'Government Sources', icon: Globe, superOnly: false },
-  { href: '/admin/government-connectors', label: 'Gov Connectors', icon: Globe, superOnly: false },
-  { href: '/admin/data-gov-in', label: 'Data.gov.in', icon: Database, superOnly: false },
   { href: '/admin/forest-environment', label: 'Forest & Env', icon: Layers, superOnly: false },
   { href: '/admin/resources', label: 'Resource Catalogue', icon: Database, superOnly: false },
+  { href: '/admin/resource-updates', label: 'Resource Updates', icon: Layers, superOnly: false },
   { href: '/admin/toposheets', label: 'Toposheets', icon: Layers, superOnly: false },
   { href: '/admin/gis-data', label: 'GIS Data', icon: Layers, superOnly: false },
   { href: '/admin/government-documents', label: 'Gov Documents', icon: FolderTree, superOnly: false },
@@ -47,6 +45,7 @@ const ADMIN_ITEMS = [
   { href: '/admin/download-verification', label: 'Download Verification', icon: CheckCircle2, superOnly: false },
   { href: '/admin/gis', label: 'GIS Services', icon: Layers, superOnly: false },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, superOnly: false },
+  { href: '/admin/seo', label: 'SEO & Discovery', icon: Globe, superOnly: false },
   { href: '/admin/users', label: 'User Management', icon: Users, superOnly: true },
   { href: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, superOnly: false },
   { href: '/admin/subscriptions', label: 'Subscriptions', icon: CheckCircle2, superOnly: false },

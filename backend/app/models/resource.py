@@ -105,8 +105,8 @@ class CatalogueResourceBase(BaseModel):
     spatial_bounds: Optional[SpatialBounds] = None
 
     # C. Source Information
-    source_id: str
-    source_agency: str
+    source_id: Optional[str] = None
+    source_agency: Optional[str] = "ViBa Nexus"
     department: Optional[str] = None
     organization: Optional[str] = None
     official_website: Optional[HttpUrl] = None
@@ -115,7 +115,7 @@ class CatalogueResourceBase(BaseModel):
     source_api_endpoint: Optional[HttpUrl] = None
     source_type: Optional[str] = None
     source_attribution: Optional[str] = None
-    download_origin: DownloadOrigin = DownloadOrigin.EXTERNAL_OFFICIAL
+    download_origin: DownloadOrigin = DownloadOrigin.OFFICIAL_HOSTED
 
     # D. File Information
     file_format: ResourceFormat
