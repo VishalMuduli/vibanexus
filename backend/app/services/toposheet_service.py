@@ -357,10 +357,72 @@ class ToposheetService:
                 props = dict(feat.get("properties") or {})
                 props["footprint_geojson"] = feat.get("geometry")
                 rows.append(props)
+        elif lower.endswith((".kml", ".kmz")):
+            import xml.etree.ElementTree as ET
+            import zipfile
+
+            kml_bytes = raw_bytes
+            if lower.endswith(".kmz"):
+                with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                    kml_name = next((n for n in zf.namelist() if n.lower().endswith(".kml")), None)
+                    if not kml_name:
+                        raise AppException("INVALID_KMZ", "KMZ archive does not contain a .kml file.", 422)
+                    kml_bytes = zf.read(kml_name)
+            root = ET.fromstring(kml_bytes.decode("utf-8", errors="replace"))
+            for pm in root.iter():
+                if pm.tag.endswith("Placemark"):
+                    row_data: Dict[str, Any] = {}
+                    for child in pm.iter():
+                        if child.tag.endswith("SimpleData") and child.attrib.get("name"):
+                            row_data[child.attrib["name"]] = (child.text or "").strip()
+                        elif child.tag.endswith("Data") and child.attrib.get("name"):
+                            val_el = next((c for c in child if c.tag.endswith("value")), None)
+                            if val_el is not None:
+                                row_data[child.attrib["name"]] = (val_el.text or "").strip()
+                        elif child.tag.endswith("name") and child.text and "sheet_number" not in row_data:
+                            row_data["sheet_number"] = child.text.strip()
+                    if row_data:
+                        rows.append(row_data)
+        elif lower.endswith(".zip"):
+            import zipfile
+
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                names = zf.namelist()
+                csv_name = next((n for n in names if n.lower().endswith(".csv")), None)
+                geo_name = next((n for n in names if n.lower().endswith((".geojson", ".json"))), None)
+                if geo_name:
+                    parsed = json.loads(zf.read(geo_name).decode("utf-8"))
+                    for feat in parsed.get("features", []):
+                        props = dict(feat.get("properties") or {})
+                        props["footprint_geojson"] = feat.get("geometry")
+                        rows.append(props)
+                elif csv_name:
+                    reader = csv.DictReader(io.StringIO(zf.read(csv_name).decode("utf-8", errors="replace")))
+                    rows = [dict(r) for r in reader]
+                else:
+                    try:
+                        import tempfile
+                        import geopandas as gpd  # type: ignore
+
+                        with tempfile.TemporaryDirectory() as tmpd:
+                            zf.extractall(tmpd)
+                            shp = next((f"{tmpd}/{n}" for n in names if n.lower().endswith(".shp")), None)
+                            if not shp:
+                                raise AppException("UNSUPPORTED_ZIP", "ZIP must contain a .shp, .geojson, or .csv index.", 422)
+                            gdf = gpd.read_file(shp)
+                            for _, rec in gdf.iterrows():
+                                props = {k: ("" if v is None else str(v)) for k, v in rec.items() if k != "geometry"}
+                                if rec.geometry is not None:
+                                    props["footprint_geojson"] = rec.geometry.__geo_interface__
+                                rows.append(props)
+                    except AppException:
+                        raise
+                    except Exception as exc:
+                        raise AppException("UNSUPPORTED_IMPORT_FORMAT", f"Unable to parse ZIP index: {exc}", 422)
         else:
             raise AppException(
                 "UNSUPPORTED_IMPORT_FORMAT",
-                "Import supports CSV or GeoJSON index files. For Shapefile packages, convert to GeoJSON or upload all SHP/SHX/DBF/PRJ components.",
+                "Index import supports CSV, GeoJSON/JSON, KML/KMZ, or ZIP (containing CSV, GeoJSON, or Shapefile). For individual Toposheet PDFs, GeoTIFFs, images, or raw files, use the Universal File Upload section.",
                 422,
             )
 
