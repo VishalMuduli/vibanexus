@@ -41,7 +41,6 @@ export default function AdminImportToposheetsPage() {
       .listResources({ page_size: 100 })
       .then((res) => {
         setResources(res.items);
-        if (res.items[0]) setResourceId(res.items[0].id);
       })
       .catch(() => {});
   }, []);
@@ -80,7 +79,7 @@ export default function AdminImportToposheetsPage() {
     setQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading', error: undefined } : q)));
     try {
       const res = await apiClient.adminFiles.upload(
-        resourceId,
+        resourceId || undefined,
         item.file,
         primary,
         crs.trim() || undefined,
@@ -112,8 +111,8 @@ export default function AdminImportToposheetsPage() {
   const handleUploadFiles = async (e: React.FormEvent) => {
     e.preventDefault();
     const pending = queue.filter((q) => q.status === 'pending' || q.status === 'error' || q.status === 'cancelled');
-    if (!resourceId || pending.length === 0) {
-      setUploadError('Select a target resource and at least one file.');
+    if (pending.length === 0) {
+      setUploadError('Select at least one file to upload.');
       return;
     }
     setUploading(true);
@@ -214,14 +213,13 @@ export default function AdminImportToposheetsPage() {
         <form onSubmit={handleUploadFiles} className="mt-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-medium text-navy">Target Catalogue Resource *</label>
+              <label className="mb-1 block font-medium text-navy">Target Catalogue Resource (Optional)</label>
               <select
                 value={resourceId}
                 onChange={(e) => setResourceId(e.target.value)}
-                required
                 className="w-full rounded-md border border-surface-border px-3 py-2"
               >
-                <option value="">Select Resource...</option>
+                <option value="">Direct Upload (No Resource Required)</option>
                 {resources.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.title} ({r.id})
@@ -307,7 +305,7 @@ export default function AdminImportToposheetsPage() {
                     <StatusBadge variant={item.status === 'done' ? 'success' : item.status === 'error' ? 'warning' : 'navy'}>
                       {item.status}
                     </StatusBadge>
-                    {(item.status === 'error' || item.status === 'cancelled') && resourceId ? (
+                    {(item.status === 'error' || item.status === 'cancelled') ? (
                       <button
                         type="button"
                         onClick={() => void uploadSingle(item, false)}

@@ -1141,3 +1141,13 @@ def test_universal_file_upload_svg_sanitization_replace_and_delete():
     del_resp = client.delete(f"/api/v1/admin/files/{fid}", headers=admin_headers)
     assert del_resp.status_code == 200
     assert del_resp.json()["deleted"] is True
+
+    # Direct upload without resource_id and with any non-executable GIS extension
+    direct_up = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        files={"file": ("elevation.xyz", b"85.12 20.45 120.5\n", "text/plain")},
+    )
+    assert direct_up.status_code == 201
+    assert direct_up.json()["file"]["resource_id"] == "direct_upload"
+    assert direct_up.json()["file"]["detected_format"] == "XYZ"

@@ -150,21 +150,25 @@ class FileStorageService:
     async def upload_file(
         self,
         *,
-        resource_id: str,
+        resource_id: Optional[str] = None,
         file: UploadFile,
-        is_primary: bool,
-        crs: Optional[str],
-        actor_uid: str,
+        is_primary: bool = True,
+        crs: Optional[str] = None,
+        actor_uid: str = "admin",
         relative_path: Optional[str] = None,
+        allow_any_format: bool = True,
     ) -> Dict[str, Any]:
-        # Validate resource exists
-        catalogue_service.get_resource(resource_id, public_only=False)
+        target_resource_id = (resource_id or "").strip() or "direct_upload"
+        if target_resource_id != "direct_upload":
+            catalogue_service.get_resource(target_resource_id, public_only=False)
         settings = self.get_settings()
 
         orig_name = file.filename or "dataset.bin"
         ext = f".{orig_name.rsplit('.', 1)[-1].lower()}" if "." in orig_name else ""
-        if ext in BLOCKED_EXTENSIONS or (settings.allowed_extensions and ext not in settings.allowed_extensions):
-            self._log_upload(resource_id, orig_name, actor_uid, "failed", error=f"Disallowed file extension: {ext}")
+        if ext in BLOCKED_EXTENSIONS or (
+            not allow_any_format and settings.allowed_extensions and ext not in settings.allowed_extensions
+        ):
+            self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error=f"Disallowed file extension: {ext}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"File extension '{ext}' is not permitted.",
@@ -172,11 +176,11 @@ class FileStorageService:
 
         content = await file.read()
         if not content:
-            self._log_upload(resource_id, orig_name, actor_uid, "failed", error="Empty file")
+            self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Empty file")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
 
         if any(content.startswith(sig) for sig in EXECUTABLE_MAGIC):
-            self._log_upload(resource_id, orig_name, actor_uid, "failed", error="Executable magic header rejected")
+            self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Executable magic header rejected")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Executable binary contents are strictly prohibited.",
@@ -184,7 +188,7 @@ class FileStorageService:
 
         max_bytes = settings.max_file_size_mb * 1024 * 1024
         if len(content) > max_bytes:
-            self._log_upload(resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
+            self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=f"File exceeds configured limit of {settings.max_file_size_mb} MB.",
@@ -200,7 +204,11 @@ class FileStorageService:
         safe_name = _safe_filename(orig_name)
         safe_rel = _safe_rel_path(relative_path)
         stored_name = f"{file_id}_{safe_name}"
-        storage_path = f"resources/{resource_id}/files/{file_id}/{safe_rel or safe_name}"
+        storage_path = (
+            f"direct_uploads/{file_id}/{safe_rel or safe_name}"
+            if target_resource_id == "direct_upload"
+            else f"resources/{target_resource_id}/files/{file_id}/{safe_rel or safe_name}"
+        )
 
         uploaded_url = firebase_service.upload_bytes(
             storage_path, content, content_type=file.content_type or "application/octet-stream"
@@ -210,7 +218,7 @@ class FileStorageService:
         now = _now_iso()
         record = ResourceFileRecord(
             file_id=file_id,
-            resource_id=resource_id,
+            resource_id=target_resource_id,
             original_filename=orig_name,
             stored_filename=stored_name,
             file_extension=ext,
@@ -253,7 +261,7 @@ class FileStorageService:
             vid,
             {
                 "version_id": vid,
-                "resource_id": resource_id,
+                "resource_id": target_resource_id,
                 "file_id": file_id,
                 "version_number": f"v{len(self.list_file_versions(file_id)) + 1}.0",
                 "original_filename": orig_name,
@@ -266,16 +274,16 @@ class FileStorageService:
             },
         )
 
-        # Update resource file size / download URL if primary and valid
-        if is_primary and uploaded_url:
+        # Update resource file size / download URL if primary and linked to a catalogue resource
+        if target_resource_id != "direct_upload" and is_primary and uploaded_url:
             catalogue_service.update_resource(
-                resource_id,
+                target_resource_id,
                 CatalogueResourceUpdate(download_url=uploaded_url, download_available=True),
                 actor_uid=actor_uid,
             )
 
         self._log_upload(
-            resource_id,
+            target_resource_id,
             orig_name,
             actor_uid,
             "success",

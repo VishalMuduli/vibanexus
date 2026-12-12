@@ -21,10 +21,11 @@ admin_router = APIRouter(
 
 @admin_router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def admin_upload_file(
-    resource_id: str = Form(...),
+    resource_id: Optional[str] = Form(default=None),
     is_primary: bool = Form(default=True),
     crs: Optional[str] = Form(default=None),
     relative_path: Optional[str] = Form(default=None),
+    allow_any_format: bool = Form(default=True),
     file: UploadFile = File(...),
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> Dict[str, Any]:
@@ -34,6 +35,7 @@ async def admin_upload_file(
         is_primary=is_primary,
         crs=crs,
         relative_path=relative_path,
+        allow_any_format=allow_any_format,
         actor_uid=actor["uid"],
     )
 

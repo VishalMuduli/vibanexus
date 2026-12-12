@@ -1397,8 +1397,8 @@ export const apiClient = {
 
   adminFiles: {
     upload: (
-      resourceId: string,
-      file: File,
+      resourceId?: string,
+      file?: File,
       isPrimary = true,
       crs?: string,
       token?: string,
@@ -1406,11 +1406,11 @@ export const apiClient = {
       signal?: AbortSignal
     ) => {
       const fd = new FormData();
-      fd.append('resource_id', resourceId);
+      if (resourceId) fd.append('resource_id', resourceId);
       fd.append('is_primary', String(isPrimary));
       if (crs) fd.append('crs', crs);
       if (relativePath) fd.append('relative_path', relativePath);
-      fd.append('file', file);
+      if (file) fd.append('file', file);
       return request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>('/admin/files/upload', {
         method: 'POST',
         token,
