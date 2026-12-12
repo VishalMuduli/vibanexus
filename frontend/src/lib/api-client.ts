@@ -1426,6 +1426,7 @@ export const apiClient = {
         return await new Promise<{ file: ResourceFileRecord; validation_report: FileValidationReport }>(
           (resolve, reject) => {
             const xhr = new XMLHttpRequest();
+            xhr.timeout = 0;
             xhr.open('POST', `${env.apiBaseUrl}/admin/files/upload`);
             if (resolvedToken) {
               xhr.setRequestHeader('Authorization', `Bearer ${resolvedToken}`);
@@ -1444,7 +1445,8 @@ export const apiClient = {
               }
             };
             xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
-            xhr.onerror = () => reject(new ApiClientError('Network error during file upload.', 'NETWORK_ERROR', 0));
+            xhr.ontimeout = () => reject(new ApiClientError('Upload timed out.', 'TIMEOUT', 408));
+            xhr.onerror = () => reject(new ApiClientError('Network or CORS error during file upload.', 'NETWORK_ERROR', 0));
             xhr.onload = () => {
               try {
                 const json = JSON.parse(xhr.responseText || '{}');

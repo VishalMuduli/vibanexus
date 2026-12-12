@@ -3,12 +3,16 @@ import hashlib
 import io
 import json
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 import zipfile
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+
+from app.core.config import get_settings
 
 from app.models.file_storage import (
     FileAvailabilityStatus,
@@ -161,7 +165,8 @@ class FileStorageService:
     ) -> Dict[str, Any]:
         orig_name = file.filename or "dataset.bin"
         content = await file.read()
-        return self._finalize_upload_bytes(
+        return await run_in_threadpool(
+            self._finalize_upload_bytes,
             resource_id=resource_id,
             orig_name=orig_name,
             content=content,
@@ -207,7 +212,8 @@ class FileStorageService:
         if len(ordered) != total_chunks:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing chunks during assembly.")
         full_content = b"".join(ordered)
-        res = self._finalize_upload_bytes(
+        res = await run_in_threadpool(
+            self._finalize_upload_bytes,
             resource_id=resource_id,
             orig_name=filename or "dataset.bin",
             content=full_content,
@@ -259,13 +265,14 @@ class FileStorageService:
                 detail="Executable binary contents are strictly prohibited.",
             )
 
-        max_bytes = max(settings.max_file_size_mb, 1024 if allow_any_format else settings.max_file_size_mb) * 1024 * 1024
-        if len(content) > max_bytes:
-            self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File exceeds configured limit of {max_bytes // (1024 * 1024)} MB.",
-            )
+        if not allow_any_format:
+            max_bytes = settings.max_file_size_mb * 1024 * 1024
+            if len(content) > max_bytes:
+                self._log_upload(target_resource_id, orig_name, actor_uid, "failed", error="Exceeds size limit")
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"File exceeds configured limit of {settings.max_file_size_mb} MB.",
+                )
 
         detected_fmt = _detect_magic_format(ext, content)
         svg_sanitized = False
@@ -286,7 +293,12 @@ class FileStorageService:
         uploaded_url = firebase_service.upload_bytes(
             storage_path, content, content_type=content_type
         )
-        _BYTES_CACHE[file_id] = content
+        if len(content) <= 50 * 1024 * 1024:
+            _BYTES_CACHE[file_id] = content
+        else:
+            local_dir = Path(get_settings().GIS_TEMP_DIR) / "uploads"
+            local_dir.mkdir(parents=True, exist_ok=True)
+            (local_dir / stored_name).write_bytes(content)
 
         now = _now_iso()
         record = ResourceFileRecord(
