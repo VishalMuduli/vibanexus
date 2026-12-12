@@ -19,7 +19,7 @@ export function RequireAuth({
 }: RequireAuthProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, profileError, refreshProfile } = useAuth();
 
   useEffect(() => {
     if (loading) return;
@@ -42,6 +42,22 @@ export function RequireAuth({
 
   if (requireVerifiedEmail && !user.emailVerified) {
     return <LoadingScreen message="Redirecting to email verification..." />;
+  }
+
+  if (allowedRoles && profileError) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <h2 className="text-lg font-semibold text-navy">Unable to Verify Permissions</h2>
+        <p className="mt-2 text-sm text-ink-muted">{profileError}</p>
+        <button
+          type="button"
+          onClick={() => void refreshProfile()}
+          className="mt-4 rounded-md bg-navy px-4 py-2 text-xs font-medium text-white hover:bg-navy-light"
+        >
+          Retry Verification
+        </button>
+      </div>
+    );
   }
 
   if (allowedRoles && !allowedRoles.includes(role)) {

@@ -39,24 +39,25 @@ async def get_current_user(
         raise UnauthorizedError("Empty authentication token.")
 
     settings = get_settings()
-    if not firebase_service.is_initialized:
-        if settings.environment == "development":
-            if token == "dev-admin-token":
-                return {
-                    "uid": "dev-admin",
-                    "email": "admin@vibanexus.local",
-                    "email_verified": True,
-                    "admin": True,
-                    "role": "super_admin",
-                }
-            if token == "dev-user-token":
-                return {
-                    "uid": "dev-user",
-                    "email": "user@vibanexus.local",
-                    "email_verified": True,
-                    "admin": False,
-                    "role": "public_user",
-                }
+    if not firebase_service.is_initialized and settings.environment == "development":
+        if token == "dev-admin-token":
+            return {
+                "uid": "dev-admin",
+                "email": "admin@vibanexus.local",
+                "email_verified": True,
+                "admin": True,
+                "role": "super_admin",
+            }
+        if token == "dev-user-token":
+            return {
+                "uid": "dev-user",
+                "email": "user@vibanexus.local",
+                "email_verified": True,
+                "admin": False,
+                "role": "public_user",
+            }
+
+    if not firebase_service.is_auth_initialized:
         raise UnauthorizedError("Firebase Auth is not configured for token verification.")
 
     try:

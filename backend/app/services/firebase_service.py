@@ -38,6 +38,7 @@ class InMemoryCollection:
 class FirebaseService:
     def __init__(self) -> None:
         self._initialized = False
+        self._auth_initialized = False
         self._db = None
         self._bucket = None
         self._memory_collections: Dict[str, InMemoryCollection] = {}
@@ -45,6 +46,10 @@ class FirebaseService:
     @property
     def is_initialized(self) -> bool:
         return self._initialized
+
+    @property
+    def is_auth_initialized(self) -> bool:
+        return self.is_initialized or self._auth_initialized
 
     def initialize(self) -> None:
         if self._initialized or firebase_admin is None:
@@ -84,7 +89,13 @@ class FirebaseService:
                         }
                     )
                 else:
-                    # No credentials or emulator configured; stay in clean in-memory mode.
+                    # No service-account credentials configured; stay in in-memory DB mode
+                    # while initializing public-key Firebase ID token verification if projectId is set.
+                    if settings.FIREBASE_PROJECT_ID:
+                        firebase_admin.initialize_app(
+                            options={"projectId": settings.FIREBASE_PROJECT_ID}
+                        )
+                        self._auth_initialized = True
                     return
 
             self._db = firestore.client()
@@ -129,9 +140,9 @@ class FirebaseService:
         return self._mem(collection).list_all()
 
     def verify_id_token(self, token: str) -> Dict[str, Any]:
-        if fb_auth is None or not self._initialized:
+        if fb_auth is None or not (self._initialized or self._auth_initialized):
             raise RuntimeError("Firebase Auth is not initialized.")
-        return fb_auth.verify_id_token(token, check_revoked=True)
+        return fb_auth.verify_id_token(token, check_revoked=self._initialized)
 
     def set_custom_user_claims(self, uid: str, claims: Dict[str, Any]) -> None:
         if fb_auth is not None and self._initialized:

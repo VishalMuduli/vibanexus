@@ -13,6 +13,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   role: UserRole;
   loading: boolean;
+  profileError: string | null;
   refreshProfile: () => Promise<UserProfile | null>;
   logout: () => Promise<void>;
 }
@@ -22,6 +23,7 @@ const AuthContext = createContext<AuthContextValue>({
   profile: null,
   role: 'public_user',
   loading: true,
+  profileError: null,
   refreshProfile: async () => null,
   logout: async () => {},
 });
@@ -31,19 +33,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (fbUser: FirebaseUser | null): Promise<UserProfile | null> => {
     if (!fbUser) {
       setProfile(null);
+      setProfileError(null);
       return null;
     }
     try {
       const token = await fbUser.getIdToken();
       const me = await apiClient.users.getMe(token);
       setProfile(me);
+      setProfileError(null);
       return me;
-    } catch {
+    } catch (err) {
       setProfile(null);
+      setProfileError(err instanceof Error ? err.message : 'Unable to verify account role with backend.');
       return null;
     }
   }, []);
@@ -87,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const role: UserRole = profile?.role || 'public_user';
 
   return (
-    <AuthContext.Provider value={{ user, profile, role, loading, refreshProfile, logout }}>
+    <AuthContext.Provider value={{ user, profile, role, loading, profileError, refreshProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );
