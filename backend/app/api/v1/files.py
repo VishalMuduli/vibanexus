@@ -1,6 +1,5 @@
-from typing import Any, Dict, List, Optional
-
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from typing import Any, Dict, List, Optional
 
 from app.core.security import require_admin, require_super_admin
 from app.models.file_storage import (
@@ -25,6 +24,7 @@ async def admin_upload_file(
     resource_id: str = Form(...),
     is_primary: bool = Form(default=True),
     crs: Optional[str] = Form(default=None),
+    relative_path: Optional[str] = Form(default=None),
     file: UploadFile = File(...),
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> Dict[str, Any]:
@@ -33,8 +33,32 @@ async def admin_upload_file(
         file=file,
         is_primary=is_primary,
         crs=crs,
+        relative_path=relative_path,
         actor_uid=actor["uid"],
     )
+
+
+@admin_router.post("/{file_id}/replace")
+async def admin_replace_file(
+    file_id: str,
+    crs: Optional[str] = Form(default=None),
+    file: UploadFile = File(...),
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return await file_storage_service.replace_file(
+        file_id=file_id,
+        file=file,
+        crs=crs,
+        actor_uid=actor["uid"],
+    )
+
+
+@admin_router.delete("/{file_id}")
+def admin_delete_file(
+    file_id: str,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return file_storage_service.delete_file(file_id=file_id, actor_uid=actor["uid"])
 
 
 @admin_router.get("", response_model=List[ResourceFileRecord])

@@ -23,15 +23,24 @@ class FileAvailabilityStatus(str, Enum):
 
 
 class StorageSettingsConfig(BaseModel):
-    max_file_size_mb: int = Field(default=50, ge=1, le=500)
-    max_files_per_operation: int = Field(default=10, ge=1, le=50)
-    max_zip_expansion_mb: int = Field(default=200, ge=1, le=2000)
-    max_zip_entries: int = Field(default=200, ge=1, le=2000)
+    max_file_size_mb: int = Field(default=250, ge=1, le=2048)
+    max_files_per_operation: int = Field(default=50, ge=1, le=200)
+    max_zip_expansion_mb: int = Field(default=500, ge=1, le=4096)
+    max_zip_entries: int = Field(default=500, ge=1, le=5000)
     allowed_extensions: List[str] = Field(
         default_factory=lambda: [
-            ".shp", ".shx", ".dbf", ".prj", ".cpg", ".geojson", ".json", ".kml", ".kmz",
-            ".gpkg", ".gml", ".csv", ".tif", ".tiff", ".dem", ".jpg", ".jpeg", ".png",
-            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".txt", ".zip",
+            # Images
+            ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".gif", ".webp", ".svg",
+            # GIS & Geospatial Data
+            ".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx",
+            ".geojson", ".json", ".kml", ".kmz", ".gpkg", ".gml", ".gpx",
+            ".dem", ".img", ".ecw", ".las", ".laz",
+            # Documents
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt", ".ppt", ".pptx",
+            # Raster & Remote Sensing
+            ".vrt", ".jp2", ".hdf", ".h5", ".hdf5", ".nc",
+            # Archives & Other
+            ".xml", ".zip", ".7z", ".rar",
         ]
     )
 
@@ -49,7 +58,9 @@ class ResourceFileRecord(BaseModel):
     storage_provider: str = "firebase_storage"
     storage_path: str
     is_primary: bool = True
+    relative_path: Optional[str] = None
     crs: Optional[str] = None
+    gis_metadata: Dict[str, Any] = Field(default_factory=dict)
     validation_status: FileValidationStatus = FileValidationStatus.VALIDATION_PENDING
     verification_status: FileVerificationStatus = FileVerificationStatus.VERIFICATION_REQUIRED
     availability_status: FileAvailabilityStatus = FileAvailabilityStatus.UPLOADED

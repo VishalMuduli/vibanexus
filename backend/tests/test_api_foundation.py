@@ -1067,3 +1067,74 @@ def test_download_verification_workflow_and_security():
     detail = client.get(f"/api/v1/admin/download-verification/requests/{dl_id}", headers=admin_headers)
     assert detail.status_code == 200
     assert len(detail.json()["logs"]) >= 2
+
+
+def test_universal_file_upload_svg_sanitization_replace_and_delete():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+    res_resp = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={
+            "title": "Universal Upload Resource",
+            "description": "Resource for testing universal formats, SVG sanitization, replace, and delete.",
+            "category": "gis_data",
+            "source_id": "src-soi",
+            "source_agency": "Survey of India",
+            "original_url": "https://www.surveyofindia.gov.in/universal-test",
+            "file_format": "OTHER",
+            "licence": "SOI Open Data",
+        },
+    )
+    assert res_resp.status_code == 201
+    rid = res_resp.json()["id"]
+
+    # Disguised executable (MZ header inside .png) must be rejected
+    fake_exe = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid},
+        files={"file": ("renamed.png", b"MZ\x90\x00binary-payload", "image/png")},
+    )
+    assert fake_exe.status_code == 400
+
+    # SVG upload must sanitize scripts/handlers
+    dirty_svg = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><circle cx="5" cy="5" r="4"/></svg>'
+    svg_up = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid, "relative_path": "icons/marker.svg"},
+        files={"file": ("marker.svg", dirty_svg, "image/svg+xml")},
+    )
+    assert svg_up.status_code == 201
+    fid = svg_up.json()["file"]["file_id"]
+    assert svg_up.json()["file"]["detected_format"] == "SVG"
+    assert svg_up.json()["file"]["relative_path"] == "icons/marker.svg"
+    assert svg_up.json()["validation_report"]["details"]["svg_sanitized"] is True
+
+    # GPX XML upload accepted with CRS EPSG:4326 extracted
+    gpx_bytes = b'<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1"></gpx>'
+    gpx_up = client.post(
+        "/api/v1/admin/files/upload",
+        headers=admin_headers,
+        data={"resource_id": rid, "is_primary": "false"},
+        files={"file": ("track.gpx", gpx_bytes, "application/gpx+xml")},
+    )
+    assert gpx_up.status_code == 201
+    assert gpx_up.json()["file"]["detected_format"] == "GPX"
+    assert gpx_up.json()["file"]["crs"] == "EPSG:4326"
+
+    # Replace file and verify version increment
+    rep = client.post(
+        f"/api/v1/admin/files/{fid}/replace",
+        headers=admin_headers,
+        files={"file": ("marker_v2.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>', "image/svg+xml")},
+    )
+    assert rep.status_code == 200
+    vers = client.get(f"/api/v1/admin/files/{fid}/versions", headers=admin_headers)
+    assert vers.status_code == 200
+    assert len(vers.json()) >= 2
+
+    # Delete file
+    del_resp = client.delete(f"/api/v1/admin/files/{fid}", headers=admin_headers)
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { UploadCloud } from 'lucide-react';
+import { FolderUp, RefreshCw, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { CatalogueResource, FileValidationReport, ResourceFileRecord } from '@/types';
 import { Button } from '@/components/ui/Button';
@@ -10,15 +10,33 @@ import { Card } from '@/components/ui/Card';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
+interface QueuedItem {
+  id: string;
+  file: File;
+  relativePath?: string;
+  status: 'pending' | 'uploading' | 'done' | 'error' | 'cancelled';
+  progress: number;
+  error?: string;
+  result?: { file: ResourceFileRecord; validation_report: FileValidationReport };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export default function AdminFileUploadPage() {
   const [resources, setResources] = useState<CatalogueResource[]>([]);
   const [resourceId, setResourceId] = useState('');
   const [crs, setCrs] = useState('');
   const [isPrimary, setIsPrimary] = useState(true);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [queue, setQueue] = useState<QueuedItem[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [results, setResults] = useState<Array<{ file: ResourceFileRecord; validation_report: FileValidationReport }>>([]);
+  const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     void apiClient.admin
@@ -30,38 +48,95 @@ export default function AdminFileUploadPage() {
       .catch(() => {});
   }, []);
 
-  const handleUpload = async (e: React.FormEvent) => {
+  const addFilesToQueue = (files: FileList | File[]) => {
+    const arr = Array.from(files);
+    if (arr.length === 0) return;
+    setQueue((prev) => [
+      ...prev,
+      ...arr.map((f, idx) => ({
+        id: `${Date.now()}-${idx}-${f.name}`,
+        file: f,
+        relativePath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || undefined,
+        status: 'pending' as const,
+        progress: 0,
+      })),
+    ]);
+  };
+
+  const uploadSingle = async (item: QueuedItem, primaryFlag: boolean) => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setQueue((prev) =>
+      prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading', progress: 35, error: undefined } : q))
+    );
+    try {
+      const res = await apiClient.adminFiles.upload(
+        resourceId,
+        item.file,
+        primaryFlag,
+        crs.trim() || undefined,
+        undefined,
+        item.relativePath,
+        controller.signal
+      );
+      setQueue((prev) =>
+        prev.map((q) => (q.id === item.id ? { ...q, status: 'done', progress: 100, result: res } : q))
+      );
+    } catch (err) {
+      const cancelled = err instanceof DOMException && err.name === 'AbortError';
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === item.id
+            ? {
+                ...q,
+                status: cancelled ? 'cancelled' : 'error',
+                progress: 0,
+                error: cancelled
+                  ? 'Upload cancelled.'
+                  : err instanceof ApiClientError
+                  ? err.message
+                  : 'File upload failed.',
+              }
+            : q
+        )
+      );
+    }
+  };
+
+  const handleUploadAll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resourceId || selectedFiles.length === 0) {
-      setError('Select a target resource and at least one file.');
+    const pending = queue.filter((q) => q.status === 'pending' || q.status === 'error' || q.status === 'cancelled');
+    if (!resourceId || pending.length === 0) {
+      setError('Select a target resource and at least one file to upload.');
       return;
     }
     setUploading(true);
     setError(null);
-    const out: Array<{ file: ResourceFileRecord; validation_report: FileValidationReport }> = [];
-    try {
-      for (let i = 0; i < selectedFiles.length; i++) {
-        const res = await apiClient.adminFiles.upload(
-          resourceId,
-          selectedFiles[i],
-          isPrimary && i === 0,
-          crs.trim() || undefined
-        );
-        out.push(res);
-      }
-      setResults(out);
-      setSelectedFiles([]);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'File upload failed.');
-    } finally {
-      setUploading(false);
+    for (let i = 0; i < pending.length; i++) {
+      await uploadSingle(pending[i], isPrimary && i === 0);
     }
+    abortRef.current = null;
+    setUploading(false);
+  };
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
+    setUploading(false);
+  };
+
+  const removeQueueItem = (id: string) => {
+    setQueue((prev) => prev.filter((q) => q.id !== id));
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-navy">Upload Resource Files</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold text-navy">Universal Resource File Upload</h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            Supports Images, GIS Vector/Shapefile ZIPs, Raster/Remote Sensing (GeoTIFF, DEM, JP2, HDF5, NetCDF), Documents, and Archives.
+          </p>
+        </div>
         <Link href="/admin/files" className="text-xs font-medium text-teal hover:underline">
           Back to File Management
         </Link>
@@ -70,7 +145,7 @@ export default function AdminFileUploadPage() {
       {error && <ErrorMessage message={error} />}
 
       <Card className="p-6 text-xs">
-        <form onSubmit={handleUpload} className="space-y-4">
+        <form onSubmit={handleUploadAll} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block font-medium text-navy">Associate with Catalogue Resource *</label>
@@ -94,66 +169,153 @@ export default function AdminFileUploadPage() {
                 type="text"
                 value={crs}
                 onChange={(e) => setCrs(e.target.value)}
-                placeholder="e.g. EPSG:4326 (leave blank if unknown)"
+                placeholder="e.g. EPSG:4326 (auto-extracted when supported)"
                 className="w-full rounded-md border border-surface-border px-3 py-2 font-mono"
               />
             </div>
           </div>
 
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-surface-border bg-surface-muted p-8 text-center hover:border-teal">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragActive(false);
+              addFilesToQueue(e.dataTransfer.files);
+            }}
+            className={`flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-8 text-center transition-colors ${
+              dragActive ? 'border-teal bg-teal/5' : 'border-surface-border bg-surface-muted'
+            }`}
+          >
             <UploadCloud className="h-8 w-8 text-teal" />
             <span className="mt-2 font-medium text-navy">
-              Click to select files (GeoJSON, Shapefile ZIP, KML/KMZ, GeoPackage, GeoTIFF, PDF, CSV, XLSX)
+              Drag &amp; drop files here, or choose files / folder below
             </span>
             <span className="mt-1 text-[11px] text-ink-muted">
-              {selectedFiles.length > 0
-                ? `${selectedFiles.length} file(s) selected: ${selectedFiles.map((f) => f.name).join(', ')}`
-                : 'Executable files (.exe, .sh, .bat, .js) are blocked automatically.'}
+              Images (JPG, PNG, TIFF, SVG, WEBP, BMP, GIF), GIS (SHP/SHX/DBF/PRJ/CPG, ZIP, KML/KMZ, GeoJSON, GPKG, GML, GPX, LAS/LAZ),
+              Raster (GeoTIFF, DEM, VRT, JP2, HDF5, NetCDF, IMG, ECW), Docs (PDF, DOCX, XLSX, PPTX, CSV, TXT), Archives (ZIP, 7Z, RAR).
             </span>
-            <input
-              type="file"
-              multiple
-              onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-              className="hidden"
-            />
-          </label>
+
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <label className="cursor-pointer rounded-md bg-navy px-3 py-1.5 font-medium text-white hover:bg-navy-light">
+                Select Files
+                <input
+                  type="file"
+                  multiple
+                  onChange={(e) => {
+                    if (e.target.files) addFilesToQueue(e.target.files);
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-white px-3 py-1.5 font-medium text-navy hover:border-teal"
+              >
+                <FolderUp className="h-3.5 w-3.5 text-teal" /> Select Folder
+              </button>
+              <input
+                ref={folderInputRef}
+                type="file"
+                webkitdirectory=""
+                multiple
+                onChange={(e) => {
+                  if (e.target.files) addFilesToQueue(e.target.files);
+                }}
+                className="hidden"
+              />
+            </div>
+          </div>
+
+          {queue.length > 0 ? (
+            <div className="space-y-2 rounded-md border border-surface-border bg-white p-3">
+              <p className="font-semibold text-navy">Upload Queue ({queue.length})</p>
+              {queue.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-surface-border px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-navy">
+                      {item.relativePath || item.file.name}{' '}
+                      <span className="font-normal text-ink-muted">({formatBytes(item.file.size)})</span>
+                    </p>
+                    {item.status === 'uploading' ? (
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-surface-muted">
+                        <div className="h-full w-2/3 animate-pulse bg-teal" />
+                      </div>
+                    ) : null}
+                    {item.error ? <p className="mt-1 text-[11px] text-rose-600">{item.error}</p> : null}
+                    {item.result ? (
+                      <p className="mt-1 text-[11px] text-emerald-700">
+                        Stored as {item.result.file.detected_format} ({item.result.file.file_id}) · Validation:{' '}
+                        {item.result.validation_report.is_valid ? 'valid' : 'invalid'}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge
+                      variant={
+                        item.status === 'done'
+                          ? 'success'
+                          : item.status === 'error' || item.status === 'cancelled'
+                          ? 'warning'
+                          : 'navy'
+                      }
+                    >
+                      {item.status}
+                    </StatusBadge>
+                    {(item.status === 'error' || item.status === 'cancelled') && resourceId ? (
+                      <button
+                        type="button"
+                        onClick={() => void uploadSingle(item, false)}
+                        className="inline-flex items-center gap-1 rounded border border-surface-border px-2 py-1 text-[11px] text-navy hover:border-teal"
+                      >
+                        <RefreshCw className="h-3 w-3" /> Retry
+                      </button>
+                    ) : null}
+                    {item.status !== 'uploading' ? (
+                      <button
+                        type="button"
+                        onClick={() => removeQueueItem(item.id)}
+                        aria-label="Remove file"
+                        className="text-ink-muted hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           <label className="flex items-center gap-2 text-navy">
             <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-            Mark first uploaded file as primary downloadable asset for this resource
+            Mark first uploaded file as primary resource file
           </label>
 
-          <Button type="submit" disabled={uploading}>
-            {uploading ? 'Uploading & Validating...' : 'Upload & Validate'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="submit" disabled={uploading || queue.length === 0}>
+              {uploading ? 'Uploading & Validating...' : 'Upload & Validate Files'}
+            </Button>
+            {uploading ? (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+              >
+                <XCircle className="h-3.5 w-3.5" /> Cancel Upload
+              </button>
+            ) : null}
+          </div>
         </form>
       </Card>
-
-      {results.length > 0 && (
-        <div className="space-y-3">
-          {results.map((r) => (
-            <Card key={r.file.file_id} className="p-4 text-xs">
-              <div className="flex items-center justify-between">
-                <Link href={`/admin/files/${r.file.file_id}`} className="font-semibold text-navy hover:text-teal">
-                  {r.file.original_filename} ({r.file.detected_format})
-                </Link>
-                <StatusBadge variant={r.validation_report.is_valid ? 'success' : 'danger'}>
-                  {r.validation_report.is_valid ? 'Valid' : 'Invalid'}
-                </StatusBadge>
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                SHA-256: {r.file.checksum_sha256} · Storage: {r.file.storage_path}
-              </p>
-              {r.validation_report.warnings.length > 0 && (
-                <p className="mt-1 text-amber-800">{r.validation_report.warnings.join(' ')}</p>
-              )}
-              {r.validation_report.errors.length > 0 && (
-                <p className="mt-1 text-red-700">{r.validation_report.errors.join(' ')}</p>
-              )}
-            </Card>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

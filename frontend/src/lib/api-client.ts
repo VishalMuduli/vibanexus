@@ -1372,18 +1372,42 @@ export const apiClient = {
   },
 
   adminFiles: {
-    upload: (resourceId: string, file: File, isPrimary = true, crs?: string, token?: string) => {
+    upload: (
+      resourceId: string,
+      file: File,
+      isPrimary = true,
+      crs?: string,
+      token?: string,
+      relativePath?: string,
+      signal?: AbortSignal
+    ) => {
       const fd = new FormData();
       fd.append('resource_id', resourceId);
       fd.append('is_primary', String(isPrimary));
       if (crs) fd.append('crs', crs);
+      if (relativePath) fd.append('relative_path', relativePath);
       fd.append('file', file);
       return request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>('/admin/files/upload', {
         method: 'POST',
         token,
         body: fd,
+        signal,
       });
     },
+    replace: (fileId: string, file: File, crs?: string, token?: string) => {
+      const fd = new FormData();
+      if (crs) fd.append('crs', crs);
+      fd.append('file', file);
+      return request<{ file: ResourceFileRecord; validation_report: FileValidationReport }>(
+        `/admin/files/${encodeURIComponent(fileId)}/replace`,
+        { method: 'POST', token, body: fd }
+      );
+    },
+    delete: (fileId: string, token?: string) =>
+      request<{ deleted: boolean; file_id: string }>(`/admin/files/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        token,
+      }),
     list: (params: { resource_id?: string; format?: string; status?: string } = {}, token?: string) => {
       const sp = new URLSearchParams();
       if (params.resource_id) sp.set('resource_id', params.resource_id);
