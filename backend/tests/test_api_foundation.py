@@ -1037,8 +1037,11 @@ def test_download_verification_workflow_and_security():
     assert len(pub_files.json()) == 1
     assert pub_files.json()[0]["downloadable"] is True
 
-    # Public download request succeeds without login
-    auth_dl = client.post("/api/v1/downloads/request", json={"resource_id": rid, "file_id": fid})
+    # Unauthenticated download request must be denied (401)
+    assert client.post("/api/v1/downloads/request", json={"resource_id": rid, "file_id": fid}).status_code == 401
+
+    # Authenticated admin download request succeeds
+    auth_dl = client.post("/api/v1/downloads/request", headers=admin_headers, json={"resource_id": rid, "file_id": fid})
     assert auth_dl.status_code == 200
     dl_data = auth_dl.json()
     assert dl_data["status"] == "authorized"

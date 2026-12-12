@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from fastapi import HTTPException, status
+
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
 from app.models.download_verification import (
@@ -552,8 +554,8 @@ class DownloadVerificationService:
             )
             raise ForbiddenError(reason)
 
-        if (settings.require_login_for_all or not settings.public_downloads_enabled or access_type == "login_required") and not auth_user:
-            reason = "Authentication is required to download this resource."
+        if not auth_user:
+            reason = "Authentication, Admin-approved KYC, and an active subscription are required to download resources."
             self._record_denied_or_failed(
                 download_id=download_id,
                 resource_id=res.id,
@@ -568,7 +570,7 @@ class DownloadVerificationService:
                 reason=reason,
                 error_code="LOGIN_REQUIRED",
             )
-            raise ForbiddenError(reason)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=reason)
 
         if access_type == "metadata_only":
             reason = "This resource is listed as metadata-only and has no downloadable file."
@@ -673,33 +675,38 @@ class DownloadVerificationService:
                 )
                 raise ForbiddenError(reason)
 
-            # Enforce subscription quota if authenticated & subscription system active
-            if user_id and not is_admin:
+            # Enforce KYC verification, active subscription & atomic quota reservation
+            if not is_admin:
                 try:
-                    subscription_service.check_and_consume_download_quota(user_id, res.id)
-                except Exception:
-                    # Only block if user has an explicit restriction; public open access remains available
-                    pass
+                    subscription_service.reserve_download_quota(user_id, res.id, download_id)
+                except HTTPException as exc:
+                    self._record_denied_or_failed(
+                        download_id=download_id,
+                        resource_id=res.id,
+                        resource_title=res.title,
+                        file_id=target_file.file_id,
+                        file_name=target_file.original_filename,
+                        file_format=target_file.detected_format,
+                        access_type=access_type,
+                        user_id=user_id,
+                        anonymous_session_id=anon_id,
+                        status_val=DownloadRequestStatus.DENIED,
+                        reason=str(exc.detail),
+                        error_code="SUBSCRIPTION_OR_QUOTA_DENIED",
+                    )
+                    raise
 
             exp_sec = settings.signed_url_expiration_seconds
             exp_dt = now_dt + timedelta(seconds=exp_sec)
             exp_ts = int(exp_dt.timestamp())
 
-            signed_url = firebase_service.generate_signed_download_url(
-                target_file.storage_path,
-                expiration_seconds=exp_sec,
-                download_filename=target_file.stored_filename,
+            # Always route through BACKEND_STREAM so original storage URLs are never exposed
+            method = DownloadMethod.BACKEND_STREAM
+            sig = self._sign_stream_token(download_id, target_file.file_id, exp_ts)
+            dl_url = (
+                f"{api_base_url.rstrip('/')}/api/v1/downloads/stream/{download_id}"
+                f"?file_id={target_file.file_id}&exp={exp_ts}&token={sig}"
             )
-            if signed_url:
-                method = DownloadMethod.SIGNED_URL
-                dl_url = signed_url
-            else:
-                method = DownloadMethod.BACKEND_STREAM
-                sig = self._sign_stream_token(download_id, target_file.file_id, exp_ts)
-                dl_url = (
-                    f"{api_base_url.rstrip('/')}/api/v1/downloads/stream/{download_id}"
-                    f"?file_id={target_file.file_id}&exp={exp_ts}&token={sig}"
-                )
 
             req = DownloadRequestRecord(
                 download_id=download_id,
@@ -772,6 +779,26 @@ class DownloadVerificationService:
             )
             raise BadRequestError(reason)
 
+        if not is_admin:
+            try:
+                subscription_service.check_and_consume_download_quota(user_id, res.id)
+            except HTTPException as exc:
+                self._record_denied_or_failed(
+                    download_id=download_id,
+                    resource_id=res.id,
+                    resource_title=res.title,
+                    file_id=None,
+                    file_name=res.title,
+                    file_format=res.file_format.value,
+                    access_type=access_type,
+                    user_id=user_id,
+                    anonymous_session_id=anon_id,
+                    status_val=DownloadRequestStatus.DENIED,
+                    reason=str(exc.detail),
+                    error_code="SUBSCRIPTION_OR_QUOTA_DENIED",
+                )
+                raise
+
         req = DownloadRequestRecord(
             download_id=download_id,
             resource_id=res.id,
@@ -824,11 +851,14 @@ class DownloadVerificationService:
         doc = firebase_service.get_document(REQUESTS_COL, download_id)
         if not doc:
             return
+        already_completed = doc.get("status") == DownloadRequestStatus.COMPLETED.value
         now = _now_iso()
         doc["status"] = DownloadRequestStatus.COMPLETED.value
         doc["completed_at"] = now
         doc["updated_at"] = now
         firebase_service.set_document(REQUESTS_COL, download_id, doc)
+        if not already_completed and doc.get("user_id"):
+            subscription_service.commit_download_quota(doc["user_id"], download_id, doc["resource_id"])
         self._log_event(
             download_id=download_id,
             resource_id=doc["resource_id"],
@@ -840,6 +870,32 @@ class DownloadVerificationService:
             user_id=doc.get("user_id"),
             anonymous_session_id=doc.get("anonymous_session_id"),
             file_size=bytes_sent,
+        )
+
+    def mark_stream_failed(self, download_id: str, reason: str = "Download failed or cancelled") -> None:
+        doc = firebase_service.get_document(REQUESTS_COL, download_id)
+        if not doc:
+            return
+        if doc.get("status") == DownloadRequestStatus.COMPLETED.value:
+            return
+        now = _now_iso()
+        doc["status"] = DownloadRequestStatus.FAILED.value
+        doc["failure_reason"] = reason
+        doc["updated_at"] = now
+        firebase_service.set_document(REQUESTS_COL, download_id, doc)
+        if doc.get("user_id"):
+            subscription_service.release_download_reservation(doc["user_id"], download_id)
+        self._log_event(
+            download_id=download_id,
+            resource_id=doc["resource_id"],
+            file_id=doc.get("file_id"),
+            event_type="failed",
+            outcome="failed",
+            verification_result="failed",
+            access_category=doc.get("access_type", "public"),
+            user_id=doc.get("user_id"),
+            anonymous_session_id=doc.get("anonymous_session_id"),
+            metadata={"reason": reason},
         )
 
     def get_request_status(self, download_id: str) -> DownloadRequestRecord:

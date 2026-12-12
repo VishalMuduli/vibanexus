@@ -2,7 +2,7 @@ import csv
 import io
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.core.security import get_current_user, require_admin, require_super_admin
@@ -77,6 +77,31 @@ def verify_mobile_otp(
     return subscription_service.verify_mobile_otp(user["uid"], otp)
 
 
+@public_router.post("/kyc/send-email-otp")
+def send_email_otp(
+    email: str = Query(..., min_length=5),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.send_email_otp(user["uid"], email)
+
+
+@public_router.post("/kyc/verify-email-otp")
+def verify_email_otp(
+    otp: str = Query(..., min_length=4),
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return subscription_service.verify_email_otp(user["uid"], otp)
+
+
+@public_router.get("/subscriptions/payments/{transaction_id}/receipt")
+def get_payment_receipt(
+    transaction_id: str,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    is_admin = user.get("role") in ("admin", "super_admin")
+    return subscription_service.get_payment_receipt(user["uid"], transaction_id, is_admin=is_admin)
+
+
 @public_router.get("/kyc/me", response_model=Optional[KycProfileRecord])
 def get_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> Optional[KycProfileRecord]:
     return subscription_service.get_kyc(user["uid"])
@@ -114,6 +139,19 @@ def admin_get_kyc_documents(user_id: str) -> List[Dict[str, Any]]:
     return subscription_service.get_kyc_documents_admin(user_id)
 
 
+@admin_router.get("/kyc/{user_id}/documents/{doc_type}/file")
+def admin_download_kyc_document(user_id: str, doc_type: str):
+    raw, content_type, filename = subscription_service.get_kyc_document_bytes_admin(user_id, doc_type)
+    return Response(
+        content=raw,
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @admin_router.post("/kyc/{user_id}/review", response_model=KycProfileRecord)
 def admin_review_kyc(
     user_id: str,
@@ -126,6 +164,31 @@ def admin_review_kyc(
 @admin_router.get("/subscriptions")
 def admin_list_subscriptions(q: Optional[str] = None) -> List[Dict[str, Any]]:
     return subscription_service.admin_list_subscriptions(q=q)
+
+
+@admin_router.get("/customers")
+def admin_list_customers(q: Optional[str] = None) -> List[Dict[str, Any]]:
+    return subscription_service.admin_list_customers(q=q)
+
+
+@admin_router.get("/payments")
+def admin_list_payments(q: Optional[str] = None) -> List[Dict[str, Any]]:
+    return subscription_service.admin_list_payments(q=q)
+
+
+@admin_router.get("/users/{user_id}/downloads")
+def admin_user_download_history(user_id: str) -> List[Dict[str, Any]]:
+    return subscription_service.get_user_download_history(user_id)
+
+
+@admin_router.get("/subscriptions/export-excel")
+def admin_export_subscriptions_excel():
+    xlsx_bytes = subscription_service.export_subscriptions_xlsx()
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=vibanexus_subscriptions_report.xlsx"},
+    )
 
 
 @admin_router.post("/subscriptions/{user_id}/manage", response_model=UserSubscriptionRecord)

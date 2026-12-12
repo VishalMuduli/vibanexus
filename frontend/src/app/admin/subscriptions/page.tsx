@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, FileSpreadsheet, History } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { env } from '@/lib/env';
+import { useAuth } from '@/context/AuthContext';
 import type { PlanCode, SubscriptionPlanConfig } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -12,8 +13,13 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function AdminSubscriptionsPage() {
+  const { user } = useAuth();
+  const [tab, setTab] = useState<'subscriptions' | 'customers' | 'payments'>('subscriptions');
   const [subs, setSubs] = useState<Array<Record<string, unknown>>>([]);
+  const [customers, setCustomers] = useState<Array<Record<string, unknown>>>([]);
+  const [payments, setPayments] = useState<Array<Record<string, unknown>>>([]);
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
+  const [userDownloads, setUserDownloads] = useState<{ userId: string; rows: Array<Record<string, unknown>> } | null>(null);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -22,18 +28,24 @@ export default function AdminSubscriptionsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [subRows, planList] = await Promise.all([
-        apiClient.adminKycAndSubs.listSubscriptions(q.trim() || undefined),
+      const token = (await user?.getIdToken()) || undefined;
+      const term = q.trim() || undefined;
+      const [subRows, custRows, payRows, planList] = await Promise.all([
+        apiClient.adminKycAndSubs.listSubscriptions(term, token),
+        apiClient.adminKycAndSubs.listCustomers(term, token),
+        apiClient.adminKycAndSubs.listPayments(term, token),
         apiClient.subscriptions.listPlans(),
       ]);
       setSubs(subRows);
+      setCustomers(custRows);
+      setPayments(payRows);
       setPlans(planList);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load subscriptions.');
     } finally {
       setLoading(false);
     }
-  }, [q]);
+  }, [q, user]);
 
   useEffect(() => {
     void load();
@@ -52,14 +64,50 @@ export default function AdminSubscriptionsPage() {
   const handleManageUser = async (userId: string, action: 'activate' | 'suspend', planCode?: PlanCode) => {
     setError(null);
     try {
-      await apiClient.adminKycAndSubs.manageUserSubscription(userId, {
-        action,
-        plan_code: planCode,
-        reason: `Admin ${action} via Subscription Management`,
-      });
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.manageUserSubscription(
+        userId,
+        {
+          action,
+          plan_code: planCode,
+          reason: `Admin ${action} via Subscription Management`,
+        },
+        token
+      );
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Subscription action failed.');
+    }
+  };
+
+  const handleViewDownloads = async (userId: string) => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      const rows = await apiClient.adminKycAndSubs.getUserDownloads(userId, token);
+      setUserDownloads({ userId, rows });
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to load user download history.');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const resp = await fetch(`${env.apiBaseUrl}/admin/subscriptions/export-excel`, { headers });
+      if (!resp.ok) throw new Error('Excel export failed.');
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'vibanexus_subscriptions_report.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Excel export failed.');
     }
   };
 
@@ -69,17 +117,22 @@ export default function AdminSubscriptionsPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy">Admin Subscription Management</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            Monitor customer subscriptions, IST daily download usage, plan pricing/limits, and export reports.
+            Monitor registered customers, KYC status, active/expired subscriptions, payments, IST daily usage, and Excel reports.
           </p>
         </div>
-        <a
-          href={`${env.apiBaseUrl}/admin/subscriptions/export`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-md border border-surface-border px-3 py-2 text-xs font-medium text-navy hover:border-teal"
-        >
-          <Download className="h-3.5 w-3.5" /> Export CSV Report
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => void handleExportExcel()}>
+            <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" /> Export Excel (.xlsx)
+          </Button>
+          <a
+            href={`${env.apiBaseUrl}/admin/subscriptions/export`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-md border border-surface-border px-3 py-2 text-xs font-medium text-navy hover:border-teal"
+          >
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </a>
+        </div>
       </div>
 
       {error && <ErrorMessage message={error} onRetry={load} />}
@@ -99,6 +152,19 @@ export default function AdminSubscriptionsPage() {
                   onChange={(e) => {
                     const next = [...plans];
                     next[idx] = { ...p, price_inr: Number(e.target.value) };
+                    setPlans(next);
+                  }}
+                  className="mt-0.5 w-full rounded border border-surface-border px-2 py-1"
+                />
+              </label>
+              <label className="block">
+                <span className="text-ink-muted">Validity (Days)</span>
+                <input
+                  type="number"
+                  value={p.validity_days}
+                  onChange={(e) => {
+                    const next = [...plans];
+                    next[idx] = { ...p, validity_days: Number(e.target.value) };
                     setPlans(next);
                   }}
                   className="mt-0.5 w-full rounded border border-surface-border px-2 py-1"
@@ -145,8 +211,103 @@ export default function AdminSubscriptionsPage() {
         </form>
       </Card>
 
+      {/* View Tabs */}
+      <div className="flex flex-wrap gap-2 text-xs">
+        {(
+          [
+            { id: 'subscriptions', label: `Subscriptions (${subs.length})` },
+            { id: 'customers', label: `All Customers (${customers.length})` },
+            { id: 'payments', label: `Payments (${payments.length})` },
+          ] as const
+        ).map((t) => (
+          <Button
+            key={t.id}
+            size="sm"
+            variant={tab === t.id ? 'primary' : 'outline'}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </div>
+
       {loading ? (
         <p className="text-sm text-ink-muted">Loading customer subscriptions...</p>
+      ) : tab === 'customers' ? (
+        customers.length === 0 ? (
+          <EmptyState title="No Customers Found" description="Registered customers appear here." />
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-surface-border bg-surface-muted text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">KYC Status</th>
+                  <th className="px-4 py-3">Plan</th>
+                  <th className="px-4 py-3">Today Usage</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-border">
+                {customers.map((c) => (
+                  <tr key={String(c.user_id)}>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-navy">{String(c.full_name)}</p>
+                      <p className="text-[11px] text-ink-muted">{String(c.email)} {String(c.mobile_number)}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge variant={c.kyc_status === 'approved' ? 'success' : 'warning'}>
+                        {String(c.kyc_status)}
+                      </StatusBadge>
+                    </td>
+                    <td className="px-4 py-3">{String(c.plan_name)} ({String(c.subscription_status)})</td>
+                    <td className="px-4 py-3 font-mono">{String(c.downloads_used_today)} / {String(c.daily_download_limit)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(c.user_id))}>
+                        <History className="mr-1 h-3 w-3" /> Downloads
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )
+      ) : tab === 'payments' ? (
+        payments.length === 0 ? (
+          <EmptyState title="No Payments Recorded" description="Subscription payments appear here." />
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-surface-border bg-surface-muted text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Transaction</th>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Plan</th>
+                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Method</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-border">
+                {payments.map((p) => (
+                  <tr key={String(p.transaction_id)}>
+                    <td className="px-4 py-3 font-mono text-[11px]">{String(p.receipt_number || p.transaction_id)}</td>
+                    <td className="px-4 py-3">{String(p.customer_name)}</td>
+                    <td className="px-4 py-3">{String(p.plan_code).toUpperCase()}</td>
+                    <td className="px-4 py-3 font-semibold">₹{String(p.amount_inr)}</td>
+                    <td className="px-4 py-3">{String(p.payment_method).toUpperCase()}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge variant={p.payment_status === 'paid' ? 'success' : 'danger'}>
+                        {String(p.payment_status)}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )
       ) : subs.length === 0 ? (
         <EmptyState title="No Customer Subscriptions Yet" description="Subscriptions appear after KYC-approved users activate a trial or complete payment." />
       ) : (
@@ -180,27 +341,53 @@ export default function AdminSubscriptionsPage() {
                     </StatusBadge>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {s.status === 'active' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleManageUser(String(s.user_id), 'suspend')}
-                      >
-                        Suspend
+                    <div className="flex justify-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(s.user_id))}>
+                        History
                       </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        onClick={() => void handleManageUser(String(s.user_id), 'activate', 'basic')}
-                      >
-                        Activate Basic
-                      </Button>
-                    )}
+                      {s.status === 'active' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleManageUser(String(s.user_id), 'suspend')}
+                        >
+                          Suspend
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={() => void handleManageUser(String(s.user_id), 'activate', 'basic')}
+                        >
+                          Activate Basic
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </Card>
+      )}
+
+      {userDownloads && (
+        <Card className="border-teal/40 bg-surface-muted p-5 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-navy">Download History — {userDownloads.userId}</h2>
+            <Button size="sm" variant="outline" onClick={() => setUserDownloads(null)}>Close</Button>
+          </div>
+          {userDownloads.rows.length === 0 ? (
+            <p className="mt-2 text-ink-muted">No downloads recorded for this user.</p>
+          ) : (
+            <div className="mt-3 space-y-1.5">
+              {userDownloads.rows.map((d) => (
+                <div key={String(d.download_id)} className="flex items-center justify-between rounded border border-surface-border bg-white p-2">
+                  <span>{String(d.resource_title || d.resource_id)} ({String(d.file_format)})</span>
+                  <span className="font-mono text-[11px] text-ink-muted">{String(d.status)} · {String(d.timestamp).slice(0, 19)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
     </div>

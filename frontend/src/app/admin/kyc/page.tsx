@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { env } from '@/lib/env';
+import { useAuth } from '@/context/AuthContext';
 import type { KycProfileRecord } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -10,10 +12,12 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function AdminKycVerificationPage() {
+  const { user } = useAuth();
   const [items, setItems] = useState<KycProfileRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState('pending_verification');
   const [remarks, setRemarks] = useState('');
-  const [selectedDocs, setSelectedDocs] = useState<Record<string, Array<{ doc_type: string; filename: string; size_bytes: number }>>>({});
+  const [selectedDocs, setSelectedDocs] = useState<Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string }>>>({});
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; contentType: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,10 +39,30 @@ export default function AdminKycVerificationPage() {
 
   const handleInspectDocs = async (userId: string) => {
     try {
-      const docs = await apiClient.adminKycAndSubs.getKycDocs(userId);
+      const token = (await user?.getIdToken()) || undefined;
+      const docs = await apiClient.adminKycAndSubs.getKycDocs(userId, token);
       setSelectedDocs((prev) => ({ ...prev, [userId]: docs }));
     } catch {
       // ignore
+    }
+  };
+
+  const handleViewEncryptedDoc = async (userId: string, docType: string, filename: string) => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const resp = await fetch(
+        `${env.apiBaseUrl}/admin/kyc/${encodeURIComponent(userId)}/documents/${encodeURIComponent(docType)}/file`,
+        { headers }
+      );
+      if (!resp.ok) throw new Error('Unable to decrypt KYC document.');
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      setPreviewDoc({ title: `${docType.replace(/_/g, ' ').toUpperCase()} — ${filename}`, url: objUrl, contentType: blob.type });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to view KYC document.');
     }
   };
 
@@ -109,14 +133,20 @@ export default function AdminKycVerificationPage() {
                     </StatusBadge>
                   </div>
                   <p className="mt-1 text-ink-muted">
-                    Email: {k.email} · Mobile: {k.mobile_number} ({k.mobile_verified ? 'OTP Verified' : 'Unverified'})
+                    Email: {k.email} ({k.email_verified ? 'Verified' : 'Unverified'}) · Mobile: {k.mobile_number} ({k.mobile_verified ? 'OTP Verified' : 'Unverified'})
                   </p>
                   <p className="mt-1 font-mono text-[11px] text-navy">
                     Masked Aadhaar: {k.aadhaar_masked} · Masked PAN: {k.pan_masked}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    Docs: Aadhaar Front ({k.aadhaar_front_uploaded ? 'Yes' : 'No'}), Back ({k.aadhaar_back_uploaded ? 'Yes' : 'No'}), PAN ({k.pan_card_uploaded ? 'Yes' : 'No'})
+                    Docs: Aadhaar Front ({k.aadhaar_front_uploaded ? 'Yes' : 'No'}), Back ({k.aadhaar_back_uploaded ? 'Yes' : 'No'}), PAN ({k.pan_card_uploaded ? 'Yes' : 'No'}), Photo ({k.photo_uploaded ? 'Yes' : 'No'})
                   </p>
+                  {k.reviewed_at && (
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      Reviewed by <span className="font-mono text-navy">{k.reviewed_by}</span> on {k.reviewed_at.slice(0, 19).replace('T', ' ')}
+                      {k.rejection_remarks ? ` · Remarks: ${k.rejection_remarks}` : ''}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -137,12 +167,53 @@ export default function AdminKycVerificationPage() {
 
               {selectedDocs[k.user_id] && (
                 <div className="mt-3 border-t border-surface-border pt-2.5 text-[11px] text-ink-muted">
-                  Private KYC Documents: {selectedDocs[k.user_id].map((d) => `${d.doc_type}: ${d.filename} (${d.size_bytes} B)`).join(' | ') || 'None uploaded'}
+                  <p className="mb-2 font-medium text-navy">Private Encrypted KYC Documents (Admin-only):</p>
+                  {selectedDocs[k.user_id].length === 0 ? (
+                    <p>No documents uploaded yet.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedDocs[k.user_id].map((d) => (
+                        <Button
+                          key={d.doc_type}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleViewEncryptedDoc(k.user_id, d.doc_type, d.filename)}
+                        >
+                          View {d.doc_type.replace(/_/g, ' ')} ({d.filename})
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </Card>
           ))}
         </div>
+      )}
+
+      {previewDoc && (
+        <Card className="fixed inset-4 z-50 flex flex-col overflow-hidden border-navy bg-white p-5 shadow-2xl">
+          <div className="mb-3 flex items-center justify-between border-b border-surface-border pb-2">
+            <h2 className="text-sm font-semibold text-navy">{previewDoc.title}</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                URL.revokeObjectURL(previewDoc.url);
+                setPreviewDoc(null);
+              }}
+            >
+              Close Viewer
+            </Button>
+          </div>
+          <div className="flex-1 overflow-auto bg-surface-muted p-4 text-center">
+            {previewDoc.contentType.includes('pdf') ? (
+              <iframe src={previewDoc.url} title={previewDoc.title} className="h-full min-h-[420px] w-full rounded border" />
+            ) : (
+              <img src={previewDoc.url} alt={previewDoc.title} className="mx-auto max-h-[70vh] rounded border object-contain" />
+            )}
+          </div>
+        </Card>
       )}
     </div>
   );

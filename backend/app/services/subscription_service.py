@@ -1,11 +1,17 @@
+import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import io
+from pathlib import Path
 import re
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
+from xml.sax.saxutils import escape as xml_escape
+import zipfile
 
+from cryptography.fernet import Fernet
 from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import get_settings
@@ -31,12 +37,24 @@ PLANS_COL = "subscription_plans"
 KYC_COL = "user_kyc_profiles"
 KYC_DOCS_COL = "kyc_documents"
 OTP_COL = "mobile_otps"
+EMAIL_OTP_COL = "email_otps"
 SUBS_COL = "user_subscriptions"
 ORDERS_COL = "payment_orders"
 PAYMENTS_COL = "payment_transactions"
 QUOTAS_COL = "daily_download_quotas"
 NOTIFS_COL = "user_notifications"
 AUDIT_COL = "role_audit_logs"
+USERS_COL = "users"
+DOWNLOADS_COL = "downloads"
+DOWNLOAD_REQUESTS_COL = "download_requests"
+
+_KYC_LOCAL_VAULT: Dict[str, bytes] = {}
+_KYC_VAULT_DIR = Path(__file__).resolve().parents[2] / "storage_vault" / "kyc"
+
+
+def _get_fernet() -> Fernet:
+    digest = hashlib.sha256(get_settings().API_SECRET_KEY.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
 
 DEFAULT_PLANS: List[Dict[str, Any]] = [
     {
@@ -176,7 +194,36 @@ class SubscriptionService:
             firebase_service.set_document(KYC_COL, user_id, existing_kyc)
         return {"mobile_verified": True}
 
+    def send_email_otp(self, user_id: str, email: str) -> Dict[str, Any]:
+        clean = email.strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email address required.")
+        otp = "482910" if get_settings().environment == "development" else str(int(uuid4().int % 900000) + 100000)
+        firebase_service.set_document(
+            EMAIL_OTP_COL,
+            user_id,
+            {"user_id": user_id, "email": clean, "otp": otp, "verified": False, "created_at": _now_iso()},
+        )
+        return {"email": clean, "otp_sent": True, "dev_otp": otp if get_settings().environment == "development" else None}
+
+    def verify_email_otp(self, user_id: str, otp: str) -> Dict[str, Any]:
+        rec = firebase_service.get_document(EMAIL_OTP_COL, user_id)
+        if not rec or rec.get("otp") != otp.strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid email OTP.")
+        rec["verified"] = True
+        firebase_service.set_document(EMAIL_OTP_COL, user_id, rec)
+        existing_kyc = firebase_service.get_document(KYC_COL, user_id)
+        if existing_kyc:
+            existing_kyc["email_verified"] = True
+            firebase_service.set_document(KYC_COL, user_id, existing_kyc)
+        return {"email_verified": True}
+
     def submit_kyc(self, user_id: str, payload: KycSubmissionRequest, email_verified: bool = True) -> KycProfileRecord:
+        if not payload.consent_accepted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Identity verification consent is required under data protection policy.",
+            )
         digits = re.sub(r"\D", "", payload.mobile_number)
         if len(digits) < 10:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid mobile number.")
@@ -218,6 +265,11 @@ class SubscriptionService:
 
         otp_rec = firebase_service.get_document(OTP_COL, user_id)
         mobile_ok = bool(otp_rec and otp_rec.get("verified") and otp_rec.get("mobile_number") == norm_mobile)
+        email_otp_rec = firebase_service.get_document(EMAIL_OTP_COL, user_id)
+        email_ok = bool(
+            email_verified
+            or (email_otp_rec and email_otp_rec.get("verified") and email_otp_rec.get("email") == payload.email.strip().lower())
+        )
 
         now = _now_iso()
         kyc_id = existing_own.get("kyc_id") if existing_own else f"kyc_{uuid4().hex[:12]}"
@@ -228,7 +280,7 @@ class SubscriptionService:
             "mobile_number": norm_mobile,
             "mobile_verified": mobile_ok,
             "email": payload.email.strip().lower(),
-            "email_verified": email_verified,
+            "email_verified": email_ok,
             "aadhaar_masked": _mask_aadhaar(payload.aadhaar_or_vid),
             "pan_masked": _mask_pan(pan_clean),
             "aadhaar_fingerprint": aadhaar_fp,
@@ -238,6 +290,8 @@ class SubscriptionService:
             "aadhaar_back_uploaded": bool(existing_own and existing_own.get("aadhaar_back_uploaded")),
             "pan_card_uploaded": bool(existing_own and existing_own.get("pan_card_uploaded")),
             "photo_uploaded": bool(existing_own and existing_own.get("photo_uploaded")),
+            "consent_accepted": True,
+            "consent_timestamp": now,
             "rejection_remarks": None,
             "reviewed_by": None,
             "reviewed_at": None,
@@ -261,9 +315,18 @@ class SubscriptionService:
         if not content or len(content) > 10 * 1024 * 1024:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="KYC document must be between 1 byte and 10 MB.")
 
-        # Store privately (never expose public URL)
-        storage_path = f"private-kyc/{user_id}/{doc_type}_{uuid4().hex[:8]}"
-        firebase_service.upload_bytes(storage_path, content, content_type=file.content_type or "application/octet-stream")
+        # Encrypt KYC document at rest and store privately (never expose public URL)
+        encrypted_bytes = _get_fernet().encrypt(content)
+        storage_path = f"private-kyc/{user_id}/{doc_type}_{uuid4().hex[:8]}.enc"
+        uploaded_url = firebase_service.upload_bytes(
+            storage_path, encrypted_bytes, content_type="application/octet-stream"
+        )
+        if not uploaded_url:
+            _KYC_LOCAL_VAULT[storage_path] = encrypted_bytes
+            vault_file = _KYC_VAULT_DIR / user_id / Path(storage_path).name
+            vault_file.parent.mkdir(parents=True, exist_ok=True)
+            vault_file.write_bytes(encrypted_bytes)
+
         doc_key = f"{user_id}:{doc_type}"
         firebase_service.set_document(
             KYC_DOCS_COL,
@@ -273,8 +336,10 @@ class SubscriptionService:
                 "user_id": user_id,
                 "doc_type": doc_type,
                 "filename": file.filename,
+                "content_type": file.content_type or "application/octet-stream",
                 "size_bytes": len(content),
                 "storage_path": storage_path,
+                "encrypted": True,
                 "uploaded_at": _now_iso(),
             },
         )
@@ -282,6 +347,25 @@ class SubscriptionService:
         kyc["updated_at"] = _now_iso()
         firebase_service.set_document(KYC_COL, user_id, kyc)
         return self._to_kyc_record(kyc)
+
+    def get_kyc_document_bytes_admin(self, user_id: str, doc_type: str) -> Tuple[bytes, str, str]:
+        doc_key = f"{user_id}:{doc_type}"
+        meta = firebase_service.get_document(KYC_DOCS_COL, doc_key)
+        if not meta:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC document not found.")
+        storage_path = str(meta.get("storage_path", ""))
+        raw = firebase_service.download_storage_bytes(storage_path)
+        if raw is None:
+            raw = _KYC_LOCAL_VAULT.get(storage_path)
+        if raw is None:
+            vault_file = _KYC_VAULT_DIR / user_id / Path(storage_path).name
+            if vault_file.exists():
+                raw = vault_file.read_bytes()
+        if raw is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Encrypted KYC document bytes unavailable.")
+        if meta.get("encrypted"):
+            raw = _get_fernet().decrypt(raw)
+        return raw, str(meta.get("content_type", "application/octet-stream")), str(meta.get("filename", f"{doc_type}.bin"))
 
     def get_kyc(self, user_id: str) -> Optional[KycProfileRecord]:
         doc = firebase_service.get_document(KYC_COL, user_id)
@@ -413,6 +497,11 @@ class SubscriptionService:
             )
 
         plan = self.get_plan(PlanCode(order["plan_code"]))
+        # Check if user had a prior paid subscription (for renewal notification)
+        prior_paid = any(
+            s.get("user_id") == user_id and s.get("plan_code") != PlanCode.FREE_TRIAL.value
+            for s in firebase_service.list_documents(SUBS_COL)
+        )
         # Expire previous active subscriptions without resetting today's download quota!
         for s in firebase_service.list_documents(SUBS_COL):
             if s.get("user_id") == user_id and s.get("status") == "active":
@@ -438,8 +527,30 @@ class SubscriptionService:
         firebase_service.set_document(SUBS_COL, sub_id, sub_doc)
         order["status"] = "paid"
         firebase_service.set_document(ORDERS_COL, req.order_id, order)
-        self._notify(user_id, f"{plan.name} subscription activated! Receipt: {receipt_num}")
+        self._notify(user_id, f"Payment confirmed (₹{order['amount_inr']}). Receipt: {receipt_num}")
+        if prior_paid:
+            self._notify(user_id, f"{plan.name} subscription renewed! Valid until {expires.date().isoformat()}.")
+        else:
+            self._notify(user_id, f"{plan.name} subscription activated! Valid until {expires.date().isoformat()}.")
         return {"payment": PaymentTransactionRecord(**tx_doc), "subscription": UserSubscriptionRecord(**sub_doc)}
+
+    def get_payment_receipt(self, user_id: str, transaction_id: str, is_admin: bool = False) -> Dict[str, Any]:
+        tx = firebase_service.get_document(PAYMENTS_COL, transaction_id)
+        if not tx:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment transaction not found.")
+        if not is_admin and tx.get("user_id") != user_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to view this receipt.")
+        kyc = firebase_service.get_document(KYC_COL, tx["user_id"]) or {}
+        plan = self.get_plan(PlanCode(tx["plan_code"]))
+        return {
+            **tx,
+            "plan_name": plan.name,
+            "validity_days": plan.validity_days,
+            "daily_download_limit": plan.daily_download_limit,
+            "customer_name": kyc.get("full_name", tx["user_id"]),
+            "customer_email": kyc.get("email", ""),
+            "customer_mobile": kyc.get("mobile_number", ""),
+        }
 
     def get_active_subscription(self, user_id: str) -> Optional[UserSubscriptionRecord]:
         now = _now_utc()
@@ -453,12 +564,110 @@ class SubscriptionService:
                     firebase_service.set_document(SUBS_COL, s["subscription_id"], s)
                     self._notify(user_id, f"Your {s.get('plan_name')} subscription has expired.")
                     continue
+                remaining_secs = (exp - now).total_seconds()
+                today_ist = _ist_date_str(now)
+                if 0 < remaining_secs <= 3 * 86400 and s.get("expiry_reminder_sent_date") != today_ist:
+                    days_left = max(1, int((remaining_secs + 86399) // 86400))
+                    s["expiry_reminder_sent_date"] = today_ist
+                    firebase_service.set_document(SUBS_COL, s["subscription_id"], s)
+                    self._notify(
+                        user_id,
+                        f"Expiry reminder: Your {s.get('plan_name')} subscription expires in {days_left} day(s).",
+                    )
                 return UserSubscriptionRecord(**s)
         return None
 
     # ------------------------------------------------------------------
     # Centralized IST Daily Download Quota (Atomic / Thread-Safe)
     # ------------------------------------------------------------------
+    def _get_or_init_quota_doc(self, user_id: str, ist_date: str) -> Dict[str, Any]:
+        quota_key = f"{user_id}:{ist_date}"
+        return firebase_service.get_document(QUOTAS_COL, quota_key) or {
+            "quota_key": quota_key,
+            "user_id": user_id,
+            "ist_date": ist_date,
+            "downloads_used": 0,
+            "reserved_ids": [],
+            "committed_ids": [],
+            "resource_ids": [],
+        }
+
+    def reserve_download_quota(self, user_id: str, resource_id: str, download_id: str) -> Dict[str, Any]:
+        """Atomically verify KYC, active subscription, and reserve a daily slot for an in-flight download."""
+        with _QUOTA_LOCK:
+            self._require_approved_kyc(user_id)
+            sub = self.get_active_subscription(user_id)
+            if not sub:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="No active subscription or free trial. Activate a plan to download resources.",
+                )
+            ist_date = _ist_date_str()
+            qdoc = self._get_or_init_quota_doc(user_id, ist_date)
+            used = int(qdoc.get("downloads_used", 0))
+            reserved = list(qdoc.get("reserved_ids", []))
+            if download_id not in reserved:
+                if used + len(reserved) >= sub.daily_download_limit:
+                    self._notify(user_id, f"Daily download limit ({sub.daily_download_limit}) reached for {ist_date} IST.")
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Daily download limit of {sub.daily_download_limit} file(s) reached. Quota resets at 12:00 AM IST.",
+                    )
+                reserved.append(download_id)
+                qdoc["reserved_ids"] = reserved
+                qdoc["updated_at"] = _now_iso()
+                firebase_service.set_document(QUOTAS_COL, qdoc["quota_key"], qdoc)
+            return {
+                "reserved": True,
+                "plan_code": sub.plan_code.value,
+                "daily_limit": sub.daily_download_limit,
+                "downloads_used_today": used,
+                "in_flight_reserved": len(reserved),
+                "remaining_today": max(0, sub.daily_download_limit - used - len(reserved)),
+                "ist_date": ist_date,
+                "next_reset_at_ist": _next_reset_ist_iso(),
+            }
+
+    def commit_download_quota(self, user_id: str, download_id: str, resource_id: str) -> Optional[Dict[str, Any]]:
+        """Convert a reserved download slot into a consumed download when transfer succeeds (idempotent)."""
+        with _QUOTA_LOCK:
+            ist_date = _ist_date_str()
+            qdoc = self._get_or_init_quota_doc(user_id, ist_date)
+            committed = list(qdoc.get("committed_ids", []))
+            if download_id in committed:
+                return None
+            reserved = [rid for rid in qdoc.get("reserved_ids", []) if rid != download_id]
+            used = int(qdoc.get("downloads_used", 0)) + 1
+            committed.append(download_id)
+            qdoc["reserved_ids"] = reserved
+            qdoc["committed_ids"] = committed
+            qdoc["downloads_used"] = used
+            qdoc["resource_ids"] = [*qdoc.get("resource_ids", []), resource_id]
+            qdoc["updated_at"] = _now_iso()
+            firebase_service.set_document(QUOTAS_COL, qdoc["quota_key"], qdoc)
+
+            sub = self.get_active_subscription(user_id)
+            if sub and used >= sub.daily_download_limit:
+                self._notify(user_id, f"Daily download limit ({sub.daily_download_limit}) reached for {ist_date} IST.")
+            return {
+                "downloads_used_today": used,
+                "ist_date": ist_date,
+            }
+
+    def release_download_reservation(self, user_id: str, download_id: str) -> None:
+        """Release a reserved slot if a download fails or is cancelled so it does not consume quota."""
+        with _QUOTA_LOCK:
+            ist_date = _ist_date_str()
+            quota_key = f"{user_id}:{ist_date}"
+            qdoc = firebase_service.get_document(QUOTAS_COL, quota_key)
+            if not qdoc:
+                return
+            reserved = list(qdoc.get("reserved_ids", []))
+            if download_id in reserved:
+                qdoc["reserved_ids"] = [rid for rid in reserved if rid != download_id]
+                qdoc["updated_at"] = _now_iso()
+                firebase_service.set_document(QUOTAS_COL, quota_key, qdoc)
+
     def check_and_consume_download_quota(self, user_id: str, resource_id: str) -> Dict[str, Any]:
         with _QUOTA_LOCK:
             self._require_approved_kyc(user_id)
@@ -470,16 +679,10 @@ class SubscriptionService:
                 )
 
             ist_date = _ist_date_str()
-            quota_key = f"{user_id}:{ist_date}"
-            qdoc = firebase_service.get_document(QUOTAS_COL, quota_key) or {
-                "quota_key": quota_key,
-                "user_id": user_id,
-                "ist_date": ist_date,
-                "downloads_used": 0,
-                "resource_ids": [],
-            }
+            qdoc = self._get_or_init_quota_doc(user_id, ist_date)
             used = int(qdoc.get("downloads_used", 0))
-            if used >= sub.daily_download_limit:
+            reserved = list(qdoc.get("reserved_ids", []))
+            if used + len(reserved) >= sub.daily_download_limit:
                 self._notify(user_id, f"Daily download limit ({sub.daily_download_limit}) reached for {ist_date} IST.")
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -489,13 +692,13 @@ class SubscriptionService:
             qdoc["downloads_used"] = used + 1
             qdoc["resource_ids"] = [*qdoc.get("resource_ids", []), resource_id]
             qdoc["updated_at"] = _now_iso()
-            firebase_service.set_document(QUOTAS_COL, quota_key, qdoc)
+            firebase_service.set_document(QUOTAS_COL, qdoc["quota_key"], qdoc)
             return {
                 "allowed": True,
                 "plan_code": sub.plan_code.value,
                 "daily_limit": sub.daily_download_limit,
                 "downloads_used_today": qdoc["downloads_used"],
-                "remaining_today": max(0, sub.daily_download_limit - qdoc["downloads_used"]),
+                "remaining_today": max(0, sub.daily_download_limit - qdoc["downloads_used"] - len(reserved)),
                 "ist_date": ist_date,
                 "next_reset_at_ist": _next_reset_ist_iso(),
             }
@@ -520,6 +723,14 @@ class SubscriptionService:
         notifs = [n for n in firebase_service.list_documents(NOTIFS_COL) if n.get("user_id") == user_id]
         notifs.sort(key=lambda n: str(n.get("created_at", "")), reverse=True)
 
+        dl_history = self.get_user_download_history(user_id)[:30]
+        uploaded_files = [
+            f
+            for f in firebase_service.list_documents("resource_files")
+            if f.get("uploaded_by") == user_id
+        ]
+        uploaded_files.sort(key=lambda f: str(f.get("created_at", "")), reverse=True)
+
         return UserDashboardSummary(
             user_id=user_id,
             kyc_status=kyc.status if kyc else KycStatus.NOT_SUBMITTED,
@@ -532,7 +743,48 @@ class SubscriptionService:
             next_reset_at_ist=_next_reset_ist_iso(),
             payments=payments[:20],
             notifications=notifs[:20],
+            download_history=dl_history,
+            uploaded_files=uploaded_files[:20],
         )
+
+    def get_user_download_history(self, user_id: str) -> List[Dict[str, Any]]:
+        reqs = [
+            r
+            for r in firebase_service.list_documents(DOWNLOAD_REQUESTS_COL)
+            if r.get("user_id") == user_id
+        ]
+        recs = [
+            r
+            for r in firebase_service.list_documents(DOWNLOADS_COL)
+            if r.get("user_id") == user_id
+        ]
+        combined: List[Dict[str, Any]] = []
+        for r in reqs:
+            combined.append(
+                {
+                    "download_id": r.get("download_id"),
+                    "resource_id": r.get("resource_id"),
+                    "resource_title": r.get("resource_title"),
+                    "file_name": r.get("file_name"),
+                    "file_format": r.get("file_format"),
+                    "status": r.get("status"),
+                    "timestamp": r.get("completed_at") or r.get("requested_at") or r.get("created_at"),
+                }
+            )
+        for r in recs:
+            combined.append(
+                {
+                    "download_id": r.get("download_id"),
+                    "resource_id": r.get("resource_id"),
+                    "resource_title": r.get("resource_id"),
+                    "file_name": r.get("file_format"),
+                    "file_format": r.get("file_format"),
+                    "status": r.get("download_status"),
+                    "timestamp": r.get("timestamp"),
+                }
+            )
+        combined.sort(key=lambda x: str(x.get("timestamp", "")), reverse=True)
+        return combined
 
     # ------------------------------------------------------------------
     # Admin Subscription Management & Export
@@ -600,6 +852,167 @@ class SubscriptionService:
         firebase_service.set_document(SUBS_COL, sub_id, doc)
         self._audit(admin_uid, "subscription_manual_activated", user_id, f"{plan.plan_code.value}: {reason}")
         return UserSubscriptionRecord(**doc)
+
+    def admin_list_customers(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
+        users = {u["uid"]: u for u in firebase_service.list_documents(USERS_COL) if u.get("uid")}
+        kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL) if k.get("user_id")}
+        all_subs = firebase_service.list_documents(SUBS_COL)
+        all_uids = set(users.keys()) | set(kycs.keys()) | {s.get("user_id") for s in all_subs if s.get("user_id")}
+        ist_date = _ist_date_str()
+        out: List[Dict[str, Any]] = []
+        for uid in all_uids:
+            u = users.get(uid, {})
+            k = kycs.get(uid, {})
+            full_name = k.get("full_name") or u.get("full_name") or uid
+            email = k.get("email") or u.get("email") or ""
+            mobile = k.get("mobile_number") or ""
+            if q and q.strip():
+                term = q.strip().lower()
+                if (
+                    term not in str(full_name).lower()
+                    and term not in str(email).lower()
+                    and term not in str(mobile).lower()
+                    and term not in uid.lower()
+                ):
+                    continue
+            user_subs = [s for s in all_subs if s.get("user_id") == uid]
+            user_subs.sort(key=lambda s: str(s.get("started_at", "")), reverse=True)
+            latest_sub = user_subs[0] if user_subs else None
+            qdoc = firebase_service.get_document(QUOTAS_COL, f"{uid}:{ist_date}") or {}
+            out.append(
+                {
+                    "user_id": uid,
+                    "full_name": full_name,
+                    "email": email,
+                    "mobile_number": mobile,
+                    "kyc_status": k.get("status", KycStatus.NOT_SUBMITTED.value),
+                    "plan_code": latest_sub.get("plan_code") if latest_sub else None,
+                    "plan_name": latest_sub.get("plan_name") if latest_sub else "None",
+                    "subscription_status": latest_sub.get("status") if latest_sub else "none",
+                    "daily_download_limit": latest_sub.get("daily_download_limit", 0) if latest_sub else 0,
+                    "downloads_used_today": int(qdoc.get("downloads_used", 0)),
+                    "expires_at": latest_sub.get("expires_at") if latest_sub else None,
+                }
+            )
+        out.sort(key=lambda item: str(item.get("full_name", "")).lower())
+        return out
+
+    def admin_list_payments(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
+        payments = firebase_service.list_documents(PAYMENTS_COL)
+        kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL) if k.get("user_id")}
+        out: List[Dict[str, Any]] = []
+        for p in payments:
+            uid = p.get("user_id", "")
+            k = kycs.get(uid, {})
+            if q and q.strip():
+                term = q.strip().lower()
+                if (
+                    term not in str(k.get("full_name", "")).lower()
+                    and term not in str(k.get("email", "")).lower()
+                    and term not in str(p.get("transaction_id", "")).lower()
+                    and term not in uid.lower()
+                ):
+                    continue
+            out.append({**p, "customer_name": k.get("full_name", uid), "customer_email": k.get("email", "")})
+        out.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+        return out
+
+    def export_subscriptions_xlsx(self) -> bytes:
+        """Build a genuine multi-sheet OOXML .xlsx workbook (Subscriptions + Payments) without external deps."""
+        sub_rows = self.admin_list_subscriptions()
+        pay_rows = self.admin_list_payments()
+
+        def _col_letter(idx: int) -> str:
+            res = ""
+            n = idx + 1
+            while n > 0:
+                n, rem = divmod(n - 1, 26)
+                res = chr(65 + rem) + res
+            return res
+
+        def _sheet_xml(headers: List[str], rows: List[List[Any]]) -> str:
+            lines = [
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>',
+            ]
+            all_rows = [headers, *rows]
+            for r_idx, row in enumerate(all_rows, start=1):
+                cells = []
+                for c_idx, val in enumerate(row):
+                    ref = f"{_col_letter(c_idx)}{r_idx}"
+                    text = xml_escape("" if val is None else str(val))
+                    cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{text}</t></is></c>')
+                lines.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+            lines.append("</sheetData></worksheet>")
+            return "".join(lines)
+
+        sub_headers = [
+            "Subscription ID", "User ID", "Full Name", "Email", "Mobile",
+            "KYC Status", "Plan", "Status", "Daily Limit", "Used Today", "Started At", "Expires At",
+        ]
+        sub_data = [
+            [
+                r.get("subscription_id"), r.get("user_id"), r.get("full_name"), r.get("email"),
+                r.get("mobile_number"), r.get("kyc_status"), r.get("plan_code"), r.get("status"),
+                r.get("daily_download_limit"), r.get("downloads_used_today"), r.get("started_at"), r.get("expires_at"),
+            ]
+            for r in sub_rows
+        ]
+
+        pay_headers = [
+            "Transaction ID", "Order ID", "User ID", "Customer Name", "Email",
+            "Plan", "Amount (INR)", "Method", "Status", "Receipt Number", "Created At",
+        ]
+        pay_data = [
+            [
+                p.get("transaction_id"), p.get("order_id"), p.get("user_id"), p.get("customer_name"),
+                p.get("customer_email"), p.get("plan_code"), p.get("amount_inr"), p.get("payment_method"),
+                p.get("payment_status"), p.get("receipt_number"), p.get("created_at"),
+            ]
+            for p in pay_rows
+        ]
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "[Content_Types].xml",
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                "</Types>",
+            )
+            zf.writestr(
+                "_rels/.rels",
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                "</Relationships>",
+            )
+            zf.writestr(
+                "xl/workbook.xml",
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets>'
+                '<sheet name="Subscriptions" sheetId="1" r:id="rId1"/>'
+                '<sheet name="Payments" sheetId="2" r:id="rId2"/>'
+                "</sheets></workbook>",
+            )
+            zf.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'
+                "</Relationships>",
+            )
+            zf.writestr("xl/worksheets/sheet1.xml", _sheet_xml(sub_headers, sub_data))
+            zf.writestr("xl/worksheets/sheet2.xml", _sheet_xml(pay_headers, pay_data))
+        return buf.getvalue()
 
     def _to_kyc_record(self, doc: Dict[str, Any]) -> KycProfileRecord:
         cleaned = {k: v for k, v in doc.items() if k not in ("aadhaar_fingerprint", "pan_fingerprint")}

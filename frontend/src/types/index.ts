@@ -1142,6 +1142,8 @@ export interface KycProfileRecord {
   aadhaar_back_uploaded: boolean;
   pan_card_uploaded: boolean;
   photo_uploaded: boolean;
+  consent_accepted?: boolean;
+  consent_timestamp?: string | null;
   rejection_remarks?: string | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
@@ -1187,6 +1189,23 @@ export interface UserDashboardSummary {
   next_reset_at_ist: string;
   payments: PaymentTransactionRecord[];
   notifications: Array<{ notification_id: string; message: string; created_at: string }>;
+  download_history?: Array<{
+    download_id: string;
+    resource_id: string;
+    resource_title?: string;
+    file_name?: string;
+    file_format?: string;
+    status: string;
+    timestamp: string;
+  }>;
+  uploaded_files?: Array<{
+    file_id: string;
+    resource_id: string;
+    original_filename: string;
+    detected_format: string;
+    file_size_bytes: number;
+    created_at: string;
+  }>;
 }
 
 export interface StorageSettingsConfig {

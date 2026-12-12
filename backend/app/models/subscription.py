@@ -41,6 +41,7 @@ class KycSubmissionRequest(BaseModel):
     email: str
     aadhaar_or_vid: str = Field(..., min_length=8, max_length=20)
     pan_number: str = Field(..., min_length=10, max_length=10)
+    consent_accepted: bool = True
 
 
 class KycProfileRecord(BaseModel):
@@ -58,6 +59,8 @@ class KycProfileRecord(BaseModel):
     aadhaar_back_uploaded: bool = False
     pan_card_uploaded: bool = False
     photo_uploaded: bool = False
+    consent_accepted: bool = True
+    consent_timestamp: Optional[str] = None
     rejection_remarks: Optional[str] = None
     reviewed_by: Optional[str] = None
     reviewed_at: Optional[str] = None
@@ -120,3 +123,5 @@ class UserDashboardSummary(BaseModel):
     next_reset_at_ist: str
     payments: List[PaymentTransactionRecord] = Field(default_factory=list)
     notifications: List[Dict[str, Any]] = Field(default_factory=list)
+    download_history: List[Dict[str, Any]] = Field(default_factory=list)
+    uploaded_files: List[Dict[str, Any]] = Field(default_factory=list)

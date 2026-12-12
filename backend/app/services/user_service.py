@@ -57,6 +57,16 @@ class UserService:
             last_login=now,
         )
         firebase_service.set_document(USERS_COLLECTION, uid, profile.model_dump(mode="json"))
+        firebase_service.set_document(
+            "user_notifications",
+            f"ntf_{uuid4().hex[:10]}",
+            {
+                "notification_id": f"ntf_{uuid4().hex[:10]}",
+                "user_id": uid,
+                "message": "Welcome to ViBa Nexus! Registration successful. Complete KYC verification to activate your 14-day Free Trial.",
+                "created_at": now,
+            },
+        )
         return profile
 
     def update_profile(self, auth_user: Dict[str, Any], payload: UserProfileUpdate) -> UserProfile:

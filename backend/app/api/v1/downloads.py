@@ -68,10 +68,14 @@ async def stream_authorized_download(
         )
 
     req_rec = download_verification_service.get_request_status(download_id)
+    if req_rec.status == DownloadRequestStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This download link has already been used. Request a new download authorization.",
+        )
     if req_rec.file_id != file_id or req_rec.status not in (
         DownloadRequestStatus.AUTHORIZED,
         DownloadRequestStatus.IN_PROGRESS,
-        DownloadRequestStatus.COMPLETED,
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Download authorization is not valid.")
 
@@ -80,6 +84,7 @@ async def stream_authorized_download(
         file_id, frec.storage_path if frec.storage_provider == "firebase_storage" else None
     )
     if raw is None:
+        download_verification_service.mark_stream_failed(download_id, "Storage object is unavailable.")
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storage object is unavailable.")
 
     total_len = len(raw)
@@ -112,6 +117,19 @@ async def stream_authorized_download(
 
     headers["Content-Length"] = str(total_len)
     return StreamingResponse(_iter_chunks(), media_type=frec.mime_type, headers=headers)
+
+
+@router.post("/{download_id}/cancel")
+async def cancel_download(
+    download_id: str,
+    user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Cancel an in-flight/authorized download and release its reserved quota slot."""
+    req_rec = download_verification_service.get_request_status(download_id)
+    if req_rec.user_id and req_rec.user_id != user["uid"] and user.get("role") not in ("admin", "super_admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to cancel this download.")
+    download_verification_service.mark_stream_failed(download_id, "Cancelled by user")
+    return {"download_id": download_id, "status": "failed", "quota_released": True}
 
 
 @router.get("/files/{file_id}/availability", response_model=FileAvailabilityCheckRecord)

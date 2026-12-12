@@ -21,6 +21,11 @@ export default function KycVerificationPage() {
   const [otp, setOtp] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [mobileVerified, setMobileVerified] = useState(false);
+  const [emailOtp, setEmailOtp] = useState('');
+  const [devEmailOtpHint, setDevEmailOtpHint] = useState<string | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(true);
+  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +39,7 @@ export default function KycVerificationPage() {
         setMobileNumber(me.mobile_number);
         setEmail(me.email);
         setMobileVerified(me.mobile_verified);
+        setEmailVerified(me.email_verified);
       }
     } catch {
       // user may not be signed in yet
@@ -67,8 +73,35 @@ export default function KycVerificationPage() {
     }
   };
 
+  const handleSendEmailOtp = async () => {
+    setError(null);
+    setMsg(null);
+    try {
+      const res = await apiClient.kyc.sendEmailOtp(email);
+      setDevEmailOtpHint(res.dev_otp || null);
+      setMsg('Email OTP sent.');
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Failed to send Email OTP. Sign in first.');
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    setError(null);
+    try {
+      await apiClient.kyc.verifyEmailOtp(emailOtp);
+      setEmailVerified(true);
+      setMsg('Email address verified.');
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Invalid Email OTP.');
+    }
+  };
+
   const handleSubmitKyc = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!consentAccepted) {
+      setError('You must accept the identity verification and data protection consent.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setMsg(null);
@@ -79,9 +112,10 @@ export default function KycVerificationPage() {
         email: email.trim(),
         aadhaar_or_vid: aadhaarOrVid.trim(),
         pan_number: panNumber.trim().toUpperCase(),
+        consent_accepted: consentAccepted,
       });
       setKyc(saved);
-      setMsg('KYC details submitted for Admin review.');
+      setMsg('KYC details submitted successfully for Admin review.');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'KYC submission failed.');
     } finally {
@@ -93,11 +127,18 @@ export default function KycVerificationPage() {
     if (!file) return;
     setError(null);
     setMsg(null);
+    setUploadProgress((prev) => ({ ...prev, [docType]: 35 }));
     try {
       const updated = await apiClient.kyc.uploadDocument(docType, file);
+      setUploadProgress((prev) => ({ ...prev, [docType]: 100 }));
       setKyc(updated);
-      setMsg(`${docType.replace(/_/g, ' ')} uploaded securely.`);
+      setMsg(`${docType.replace(/_/g, ' ')} encrypted & uploaded securely.`);
     } catch (err) {
+      setUploadProgress((prev) => {
+        const next = { ...prev };
+        delete next[docType];
+        return next;
+      });
       setError(err instanceof ApiClientError ? err.message : 'Document upload failed.');
     }
   };
@@ -175,13 +216,34 @@ export default function KycVerificationPage() {
             </div>
             <div>
               <label className="mb-1 block font-medium text-navy">Email Address *</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-md border border-surface-border px-3 py-2"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="flex-1 rounded-md border border-surface-border px-3 py-2"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => void handleSendEmailOtp()}>
+                  Send Email OTP
+                </Button>
+              </div>
+              {devEmailOtpHint && <p className="mt-1 font-mono text-[11px] text-teal">Dev Email OTP: {devEmailOtpHint}</p>}
+            </div>
+            <div>
+              <label className="mb-1 block font-medium text-navy">Verify Email OTP</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={emailOtp}
+                  onChange={(e) => setEmailOtp(e.target.value)}
+                  placeholder="Enter Email OTP"
+                  className="flex-1 rounded-md border border-surface-border px-3 py-2"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => void handleVerifyEmailOtp()}>
+                  {emailVerified ? 'Verified' : 'Verify Email'}
+                </Button>
+              </div>
             </div>
             <div>
               <label className="mb-1 block font-medium text-navy">Mobile Number *</label>
@@ -240,6 +302,18 @@ export default function KycVerificationPage() {
             </div>
           </div>
 
+          <label className="flex items-start gap-2 rounded-md border border-surface-border bg-surface-muted p-3 text-[11px] text-ink-muted">
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => setConsentAccepted(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I consent to ViBa Nexus verifying my identity (masked Aadhaar/VID & PAN) under the One Person – One Account policy. Sensitive documents are encrypted at rest, never exposed via public URLs, and retained only for compliance and audit purposes.
+            </span>
+          </label>
+
           <Button type="submit" disabled={saving || kyc?.status === 'approved'}>
             {saving ? 'Submitting...' : kyc?.status === 'approved' ? 'Identity Verified' : 'Submit KYC Details'}
           </Button>
@@ -255,25 +329,35 @@ export default function KycVerificationPage() {
               { key: 'aadhaar_back', label: 'Aadhaar Back', done: kyc.aadhaar_back_uploaded },
               { key: 'pan_card', label: 'PAN Card', done: kyc.pan_card_uploaded },
               { key: 'photo', label: 'User Photograph (Optional)', done: kyc.photo_uploaded },
-            ].map((doc) => (
-              <label
-                key={doc.key}
-                className="flex cursor-pointer items-center justify-between rounded-md border border-dashed border-surface-border bg-surface-muted p-3 hover:border-teal"
-              >
-                <span className="flex items-center gap-2 font-medium text-navy">
-                  <Upload className="h-3.5 w-3.5 text-teal" /> {doc.label}
-                </span>
-                <StatusBadge variant={doc.done ? 'success' : 'neutral'}>
-                  {doc.done ? 'Uploaded' : 'Select File'}
-                </StatusBadge>
-                <input
-                  type="file"
-                  accept=".jpg,.jpeg,.png,.pdf"
-                  onChange={(e) => void handleUploadDoc(doc.key, e.target.files?.[0])}
-                  className="hidden"
-                />
-              </label>
-            ))}
+            ].map((doc) => {
+              const pct = uploadProgress[doc.key];
+              return (
+                <label
+                  key={doc.key}
+                  className="flex cursor-pointer flex-col gap-2 rounded-md border border-dashed border-surface-border bg-surface-muted p-3 hover:border-teal"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 font-medium text-navy">
+                      <Upload className="h-3.5 w-3.5 text-teal" /> {doc.label}
+                    </span>
+                    <StatusBadge variant={doc.done ? 'success' : 'neutral'}>
+                      {doc.done ? 'Uploaded' : 'Select File'}
+                    </StatusBadge>
+                  </div>
+                  {pct !== undefined && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-border">
+                      <div className="h-full bg-teal transition-all" style={{ width: `${pct}%` }} />
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf"
+                    onChange={(e) => void handleUploadDoc(doc.key, e.target.files?.[0])}
+                    className="hidden"
+                  />
+                </label>
+              );
+            })}
           </div>
         </Card>
       )}

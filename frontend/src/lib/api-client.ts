@@ -1305,6 +1305,8 @@ export const apiClient = {
         '/subscriptions/verify-payment',
         { method: 'POST', token, body: JSON.stringify(payload) }
       ),
+    getReceipt: (transactionId: string, token?: string) =>
+      request<Record<string, unknown>>(`/subscriptions/payments/${encodeURIComponent(transactionId)}/receipt`, { token }),
   },
 
   kyc: {
@@ -1315,6 +1317,16 @@ export const apiClient = {
       ),
     verifyOtp: (otp: string, token?: string) =>
       request<{ mobile_verified: boolean }>(`/kyc/verify-otp?otp=${encodeURIComponent(otp)}`, {
+        method: 'POST',
+        token,
+      }),
+    sendEmailOtp: (email: string, token?: string) =>
+      request<{ email: string; otp_sent: boolean; dev_otp?: string | null }>(
+        `/kyc/send-email-otp?email=${encodeURIComponent(email)}`,
+        { method: 'POST', token }
+      ),
+    verifyEmailOtp: (otp: string, token?: string) =>
+      request<{ email_verified: boolean }>(`/kyc/verify-email-otp?otp=${encodeURIComponent(otp)}`, {
         method: 'POST',
         token,
       }),
@@ -1350,6 +1362,18 @@ export const apiClient = {
         `/admin/subscriptions${q ? `?q=${encodeURIComponent(q)}` : ''}`,
         { token }
       ),
+    listCustomers: (q?: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/admin/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+        { token }
+      ),
+    listPayments: (q?: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(
+        `/admin/payments${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+        { token }
+      ),
+    getUserDownloads: (userId: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(`/admin/users/${encodeURIComponent(userId)}/downloads`, { token }),
     manageUserSubscription: (
       userId: string,
       params: { action: 'activate' | 'suspend'; plan_code?: PlanCode; reason?: string },
