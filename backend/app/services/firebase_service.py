@@ -90,11 +90,8 @@ class FirebaseService:
                     )
                 else:
                     # No service-account credentials configured; stay in in-memory DB mode
-                    # while initializing public-key Firebase ID token verification if projectId is set.
+                    # while enabling public-key Firebase ID token verification via google.oauth2.id_token.
                     if settings.FIREBASE_PROJECT_ID:
-                        firebase_admin.initialize_app(
-                            options={"projectId": settings.FIREBASE_PROJECT_ID}
-                        )
                         self._auth_initialized = True
                     return
 
@@ -140,9 +137,23 @@ class FirebaseService:
         return self._mem(collection).list_all()
 
     def verify_id_token(self, token: str) -> Dict[str, Any]:
-        if fb_auth is None or not (self._initialized or self._auth_initialized):
-            raise RuntimeError("Firebase Auth is not initialized.")
-        return fb_auth.verify_id_token(token, check_revoked=self._initialized)
+        if self._initialized and fb_auth is not None:
+            return fb_auth.verify_id_token(token, check_revoked=True)
+        if self._auth_initialized:
+            from google.auth.transport import requests as google_requests
+            from google.oauth2 import id_token as google_id_token
+
+            project_id = get_settings().FIREBASE_PROJECT_ID
+            decoded = google_id_token.verify_firebase_token(
+                token,
+                google_requests.Request(),
+                audience=project_id,
+            )
+            if not decoded:
+                raise ValueError("Invalid Firebase ID token.")
+            decoded.setdefault("uid", decoded.get("user_id") or decoded.get("sub"))
+            return decoded
+        raise RuntimeError("Firebase Auth is not initialized.")
 
     def set_custom_user_claims(self, uid: str, claims: Dict[str, Any]) -> None:
         if fb_auth is not None and self._initialized:
