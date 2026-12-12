@@ -1675,7 +1675,148 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }),
   },
+  analyticsSuite: {
+    getOverview: (
+      params: { preset?: string; start_date?: string; end_date?: string; category?: string; file_format?: string } = {},
+      token?: string
+    ) => {
+      const sp = new URLSearchParams();
+      if (params.preset) sp.set('preset', params.preset);
+      if (params.start_date) sp.set('start_date', params.start_date);
+      if (params.end_date) sp.set('end_date', params.end_date);
+      if (params.category) sp.set('category', params.category);
+      if (params.file_format) sp.set('file_format', params.file_format);
+      const qs = sp.toString();
+      return request<AnalyticsOverviewResponse>(`/admin/analytics/overview${qs ? `?${qs}` : ''}`, { token });
+    },
+    getTrends: (params: { preset?: string; start_date?: string; end_date?: string } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.preset) sp.set('preset', params.preset);
+      if (params.start_date) sp.set('start_date', params.start_date);
+      if (params.end_date) sp.set('end_date', params.end_date);
+      const qs = sp.toString();
+      return request<{
+        reporting_period: string;
+        timezone: string;
+        daily_downloads: Array<{
+          date: string;
+          requests: number;
+          authorized: number;
+          completed: number;
+          failed: number;
+          denied: number;
+        }>;
+      }>(`/admin/analytics/trends${qs ? `?${qs}` : ''}`, { token });
+    },
+    getResources: (params: { category?: string; file_format?: string } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.category) sp.set('category', params.category);
+      if (params.file_format) sp.set('file_format', params.file_format);
+      const qs = sp.toString();
+      return request<Record<string, unknown>>(`/admin/analytics/resources${qs ? `?${qs}` : ''}`, { token });
+    },
+    getDownloads: (params: { preset?: string; start_date?: string; end_date?: string } = {}, token?: string) => {
+      const sp = new URLSearchParams();
+      if (params.preset) sp.set('preset', params.preset);
+      if (params.start_date) sp.set('start_date', params.start_date);
+      if (params.end_date) sp.set('end_date', params.end_date);
+      const qs = sp.toString();
+      return request<Record<string, unknown>>(`/admin/analytics/downloads${qs ? `?${qs}` : ''}`, { token });
+    },
+    getSection: (
+      section:
+        | 'government-sources'
+        | 'users'
+        | 'storage'
+        | 'gis'
+        | 'toposheets'
+        | 'satellite-data'
+        | 'documents'
+        | 'ai'
+        | 'updates'
+        | 'activity',
+      token?: string
+    ) => request<Record<string, unknown>>(`/admin/analytics/${section}`, { token }),
+    listReports: (token?: string) => request<AnalyticsReportRecord[]>('/admin/analytics/reports', { token }),
+    generateReport: (
+      payload: {
+        report_name: string;
+        report_type: string;
+        file_format: 'csv' | 'xlsx' | 'pdf';
+        preset: string;
+        start_date?: string;
+        end_date?: string;
+      },
+      token?: string
+    ) =>
+      request<AnalyticsReportRecord>('/admin/analytics/reports/generate', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    getReportDownloadUrl: (reportId: string) =>
+      `${env.apiBaseUrl}/admin/analytics/reports/${encodeURIComponent(reportId)}/download`,
+    getSettings: (token?: string) =>
+      request<AnalyticsSettingsConfig>('/admin/analytics/settings', { token }),
+    updateSettings: (payload: AnalyticsSettingsConfig, token?: string) =>
+      request<AnalyticsSettingsConfig>('/admin/analytics/settings', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
 };
+
+export interface AnalyticsOverviewResponse {
+  reporting_period: string;
+  timezone: string;
+  metrics: {
+    total_registered_users: number;
+    total_published_resources: number;
+    total_verified_resources: number;
+    total_government_sources: number;
+    total_verified_government_sources: number;
+    total_uploaded_files: number;
+    total_available_files: number;
+    total_download_requests: number;
+    confirmed_completed_downloads: number;
+    failed_downloads: number;
+    denied_downloads: number;
+    total_resource_views: number | null;
+    view_tracking_status: string;
+    recorded_storage_bytes: number;
+    provider_storage_status: string;
+    ai_requests_processed: number | null;
+    ai_tracking_status: string;
+  };
+}
+
+export interface AnalyticsReportRecord {
+  report_id: string;
+  report_name: string;
+  report_type: string;
+  date_range: string;
+  file_format: 'csv' | 'xlsx' | 'pdf';
+  file_size_bytes: number;
+  row_count: number;
+  timezone: string;
+  status: string;
+  generated_by: string;
+  generated_at: string;
+  expires_at: string;
+}
+
+export interface AnalyticsSettingsConfig {
+  default_timezone: string;
+  retention_days: number;
+  report_retention_days: number;
+  refresh_interval_seconds: number;
+  anonymize_user_ids: boolean;
+  track_resource_views: boolean;
+  enabled_event_types: string[];
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
 
 export interface PublicDownloadableFileItem {
   file_id?: string | null;

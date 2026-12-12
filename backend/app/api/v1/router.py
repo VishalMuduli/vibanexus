@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     admin,
     ai,
+    analytics,
     categories,
     connectors,
     data_gov_in,
@@ -58,6 +59,7 @@ api_router.include_router(files.admin_router)
 api_router.include_router(search.router)
 api_router.include_router(downloads.router)
 api_router.include_router(download_verification.admin_router)
+api_router.include_router(analytics.admin_router)
 api_router.include_router(users.router)
 api_router.include_router(connectors.router)
 api_router.include_router(gis.router)

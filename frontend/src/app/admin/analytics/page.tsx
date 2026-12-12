@@ -1,13 +1,5 @@
-import { Card } from '@/components/ui/Card';
+import { AnalyticsSuiteView } from '@/components/admin/AnalyticsSuiteView';
 
-export default function AdminAnalyticsDetailPage() {
-  return (
-    <Card className="p-6">
-      <h2 className="text-base font-semibold text-navy">Catalogue Analytics</h2>
-      <p className="mt-1 text-sm text-ink-muted">
-        Detailed category, format, and verification breakdowns are powered by live Firestore
-        aggregations from <code className="font-mono">GET /api/v1/admin/analytics</code>.
-      </p>
-    </Card>
-  );
+export default function AdminAnalyticsPage() {
+  return <AnalyticsSuiteView activeTab="overview" />;
 }

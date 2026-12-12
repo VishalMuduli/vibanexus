@@ -1211,3 +1211,53 @@ def test_universal_file_upload_svg_sanitization_replace_and_delete():
     )
     assert linked.status_code == 200
     assert linked.json()["resource_id"] == hosted_rid
+
+
+def test_analytics_and_reporting_suite():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Analytics endpoints require admin auth
+    assert client.get("/api/v1/admin/analytics/overview").status_code == 401
+
+    for endpoint in (
+        "/api/v1/admin/analytics/overview?preset=last_30_days",
+        "/api/v1/admin/analytics/trends",
+        "/api/v1/admin/analytics/resources",
+        "/api/v1/admin/analytics/downloads",
+        "/api/v1/admin/analytics/government-sources",
+        "/api/v1/admin/analytics/users",
+        "/api/v1/admin/analytics/storage",
+        "/api/v1/admin/analytics/gis",
+        "/api/v1/admin/analytics/toposheets",
+        "/api/v1/admin/analytics/satellite-data",
+        "/api/v1/admin/analytics/documents",
+        "/api/v1/admin/analytics/ai",
+        "/api/v1/admin/analytics/updates",
+        "/api/v1/admin/analytics/activity",
+        "/api/v1/admin/analytics/settings",
+    ):
+        resp = client.get(endpoint, headers=admin_headers)
+        assert resp.status_code == 200
+
+    ov = client.get("/api/v1/admin/analytics/overview", headers=admin_headers).json()
+    assert ov["timezone"] == "Asia/Kolkata"
+    assert ov["metrics"]["view_tracking_status"] == "not_configured"
+    assert ov["metrics"]["total_resource_views"] is None
+
+    # Generate and download CSV, XLSX, and PDF reports
+    for fmt, sig in (("csv", b"ViBa Nexus Report"), ("xlsx", b"PK\x03\x04"), ("pdf", b"%PDF-1.4")):
+        gen = client.post(
+            "/api/v1/admin/analytics/reports/generate",
+            headers=admin_headers,
+            json={
+                "report_name": f"Test {fmt.upper()} Report",
+                "report_type": "resources",
+                "file_format": fmt,
+                "preset": "last_30_days",
+            },
+        )
+        assert gen.status_code == 200
+        rep_id = gen.json()["report_id"]
+        dl = client.get(f"/api/v1/admin/analytics/reports/{rep_id}/download", headers=admin_headers)
+        assert dl.status_code == 200
+        assert dl.content.startswith(sig)
