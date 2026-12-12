@@ -12,7 +12,6 @@ import {
   EyeOff,
   Info,
   Layers,
-  MapPin,
   Maximize2,
   Minimize2,
   RotateCcw,

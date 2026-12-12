@@ -20,7 +20,7 @@ export default function AdminGovernmentSourceDetailPage() {
   const [verifications, setVerifications] = useState<SourceVerificationRecord[]>([]);
   const [newUrlTitle, setNewUrlTitle] = useState('');
   const [newUrlAddress, setNewUrlAddress] = useState('');
-  const [newUrlType, setNewUrlType] = useState('Data Portal');
+  const [newUrlType] = useState('Data Portal');
   const [evidenceNotes, setEvidenceNotes] = useState('Verified official government domain and ownership.');
   const [error, setError] = useState<string | null>(null);
 

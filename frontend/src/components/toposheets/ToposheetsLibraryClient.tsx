@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { List, Map as MapIcon, Search } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { INDIA_STATES_DISTRICTS, INDIA_STATE_LIST } from '@/lib/india-geography';
