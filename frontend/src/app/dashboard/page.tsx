@@ -50,17 +50,20 @@ export default function UserSubscriptionDashboardPage() {
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1>Customer Subscription & Quota Dashboard</h1>
+          <h1>My Customer Dashboard</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            Track your KYC verification, active subscription validity, daily IST download allowance, and receipts.
+            Track your Aadhaar &amp; PAN verification, active subscription validity, daily IST download usage, and receipts.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link href="/kyc">
-            <Button variant="outline" size="sm">KYC Status</Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/dashboard/identity-verification">
+            <Button variant="outline" size="sm">Upload Identity Documents</Button>
           </Link>
-          <Link href="/subscriptions">
-            <Button size="sm">Upgrade / Renew Plan</Button>
+          <Link href="/dashboard/verification-status">
+            <Button variant="outline" size="sm">Verification Status</Button>
+          </Link>
+          <Link href="/dashboard/subscription">
+            <Button size="sm">Purchase / Renew Plan</Button>
           </Link>
         </div>
       </div>
@@ -73,52 +76,91 @@ export default function UserSubscriptionDashboardPage() {
         data && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="p-4">
-                <p className="text-xs text-ink-muted">Account Verification</p>
-                <div className="mt-2">
-                  <StatusBadge variant={data.kyc_status === 'approved' ? 'success' : data.kyc_status === 'rejected' || data.kyc_status === 'suspended' ? 'danger' : 'warning'}>
-                    <ShieldCheck className="mr-1 h-3 w-3" /> {data.kyc_status.replace(/_/g, ' ').toUpperCase()}
-                  </StatusBadge>
+              {/* CARD 1 — Identity Verification */}
+              <Card className="flex flex-col justify-between p-4">
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">CARD 1 — Identity Verification</p>
+                  <div className="mt-2">
+                    <StatusBadge variant={data.kyc_status === 'approved' ? 'success' : data.kyc_status === 'rejected' || data.kyc_status === 'suspended' ? 'danger' : 'warning'}>
+                      <ShieldCheck className="mr-1 h-3 w-3" /> {data.kyc_status.replace(/_/g, ' ').toUpperCase()}
+                    </StatusBadge>
+                  </div>
+                  {(data.masked_aadhaar || data.masked_pan) && (
+                    <div className="mt-2 space-y-0.5 font-mono text-[11px] text-ink-muted">
+                      {data.masked_aadhaar && <p>Aadhaar: {data.masked_aadhaar}</p>}
+                      {data.masked_pan && <p>PAN: {data.masked_pan}</p>}
+                    </div>
+                  )}
                 </div>
-                {(data.masked_aadhaar || data.masked_pan) && (
-                  <div className="mt-2 space-y-0.5 font-mono text-[11px] text-ink-muted">
-                    {data.masked_aadhaar && <p>Aadhaar: {data.masked_aadhaar}</p>}
-                    {data.masked_pan && <p>PAN: {data.masked_pan}</p>}
-                  </div>
-                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href="/dashboard/identity-verification">
+                    <Button size="sm" variant="outline">Upload Documents</Button>
+                  </Link>
+                </div>
               </Card>
 
-              <Card className="p-4">
-                <p className="text-xs text-ink-muted">Current Plan</p>
-                <p className="mt-1 text-xl font-bold text-navy">
-                  {data.subscription ? data.subscription.plan_name : 'No Active Plan'}
-                </p>
-                {data.subscription && (
+              {/* CARD 2 — Subscription */}
+              <Card className="flex flex-col justify-between p-4">
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">CARD 2 — Subscription</p>
+                  <p className="mt-1 text-xl font-bold text-navy">
+                    {data.subscription ? data.subscription.plan_name : 'No Active Plan'}
+                  </p>
+                  {data.subscription ? (
+                    <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
+                      <p>Status: <strong className="text-navy">{data.subscription.status.toUpperCase()}</strong></p>
+                      <p>Start: {data.subscription.started_at.slice(0, 10)}</p>
+                      <p>Expires: {data.subscription.expires_at.slice(0, 10)} ({Math.max(0, Math.ceil((new Date(data.subscription.expires_at).getTime() - Date.now()) / 86400000))}d left)</p>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-ink-muted">Status: INACTIVE — Choose a plan to start downloading.</p>
+                  )}
+                </div>
+                <div className="mt-3">
+                  <Link href="/dashboard/subscription">
+                    <Button size="sm">{data.subscription ? 'Upgrade / Renew Subscription' : 'Purchase Subscription'}</Button>
+                  </Link>
+                </div>
+              </Card>
+
+              {/* CARD 3 — Daily Download Usage */}
+              <Card className="flex flex-col justify-between p-4">
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">CARD 3 — Daily Download Usage</p>
+                  <p className="mt-1 text-2xl font-bold text-navy">
+                    {data.downloads_used_today} / {data.daily_limit}
+                  </p>
                   <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
-                    <p>Amount Paid: ₹{data.subscription.price_inr}</p>
-                    <p>Activated: {data.subscription.started_at.slice(0, 10)}</p>
-                    <p>Expires: {data.subscription.expires_at.slice(0, 10)} ({Math.max(0, Math.ceil((new Date(data.subscription.expires_at).getTime() - Date.now()) / 86400000))}d left)</p>
-                    <p>Status: <strong className="text-navy">{data.subscription.status.toUpperCase()}</strong></p>
+                    <p>Daily Limit: <strong className="text-navy">{data.daily_limit}</strong></p>
+                    <p>Used Today: <strong className="text-navy">{data.downloads_used_today}</strong></p>
+                    <p className="flex items-center gap-1 text-teal">
+                      <Download className="h-3.5 w-3.5" /> Remaining: <strong>{data.remaining_today}</strong>
+                    </p>
                   </div>
-                )}
-              </Card>
-
-              <Card className="p-4">
-                <p className="text-xs text-ink-muted">Downloads Used Today ({data.ist_date})</p>
-                <p className="mt-1 text-2xl font-bold text-navy">
-                  {data.downloads_used_today} / {data.daily_limit}
-                </p>
-                <p className="mt-1 text-[11px] text-ink-muted">Daily limit: {data.daily_limit} file(s)</p>
-              </Card>
-
-              <Card className="p-4">
-                <p className="text-xs text-ink-muted">Remaining Today</p>
-                <p className="mt-1 flex items-center gap-1.5 text-2xl font-bold text-teal">
-                  <Download className="h-5 w-5" /> {data.remaining_today}
-                </p>
-                <p className="mt-1 text-[11px] text-ink-muted">
+                </div>
+                <p className="mt-2 text-[10px] text-ink-muted">
                   Next Reset: {data.next_reset_at_ist.slice(0, 16).replace('T', ' ')} IST
                 </p>
+              </Card>
+
+              {/* CARD 4 — Account Status */}
+              <Card className="flex flex-col justify-between p-4">
+                <div>
+                  <p className="text-xs font-medium text-ink-muted">CARD 4 — Account Status</p>
+                  <p className="mt-1 text-xl font-bold text-navy">
+                    {(data.account_status || 'active').toUpperCase()}
+                  </p>
+                  <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
+                    <p>Verification: <strong className="text-navy">{data.kyc_status === 'approved' ? 'Verified' : 'Unverified'}</strong></p>
+                    <p>Free Trial: <strong className="text-navy">{data.free_trial_used ? 'Claimed' : 'Eligible on Approval'}</strong></p>
+                    <p>Activity: <strong className="text-navy">{data.download_history?.length ?? 0} recent download(s)</strong></p>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <Link href="/dashboard/verification-status" className="text-xs font-medium text-teal hover:underline">
+                    View Verification Details →
+                  </Link>
+                </div>
               </Card>
             </div>
 

@@ -91,6 +91,24 @@ export function Header() {
           {user ? (
             <div className="hidden items-center gap-1.5 sm:flex">
               <Link
+                href="/dashboard"
+                className="rounded-md bg-navy px-2.5 py-1.5 text-xs font-medium text-white hover:bg-navy-light"
+              >
+                My Dashboard
+              </Link>
+              <Link
+                href="/dashboard/identity-verification"
+                className="rounded-md border border-surface-border bg-white px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal"
+              >
+                Upload ID
+              </Link>
+              <Link
+                href="/dashboard/subscription"
+                className="rounded-md border border-surface-border bg-white px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal"
+              >
+                Plans
+              </Link>
+              <Link
                 href="/profile"
                 className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal"
               >
@@ -182,15 +200,38 @@ export function Header() {
                 </Link>
               );
             })}
-            <div className="mt-2 flex gap-2 border-t border-surface-border pt-2">
+            <div className="mt-2 flex flex-wrap gap-2 border-t border-surface-border pt-2">
               {user ? (
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex-1 rounded-md bg-navy px-3 py-2 text-center text-sm font-medium text-white"
-                >
-                  My Profile
-                </Link>
+                <>
+                  <Link
+                    href="/dashboard"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-md bg-navy px-3 py-2 text-center text-sm font-medium text-white"
+                  >
+                    My Dashboard
+                  </Link>
+                  <Link
+                    href="/dashboard/identity-verification"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-md border border-surface-border px-3 py-2 text-center text-sm font-medium text-navy"
+                  >
+                    Upload ID
+                  </Link>
+                  <Link
+                    href="/dashboard/subscription"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-md border border-surface-border px-3 py-2 text-center text-sm font-medium text-navy"
+                  >
+                    Plans
+                  </Link>
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-md border border-surface-border px-3 py-2 text-center text-sm font-medium text-navy"
+                  >
+                    My Profile
+                  </Link>
+                </>
               ) : (
                 <>
                   <Link

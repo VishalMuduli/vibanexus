@@ -14,7 +14,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 export default function AdminKycVerificationPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<KycProfileRecord[]>([]);
-  const [statusFilter, setStatusFilter] = useState('pending_verification');
+  const [statusFilter, setStatusFilter] = useState('manual_review_required');
   const [remarks, setRemarks] = useState('');
   const [selectedDocs, setSelectedDocs] = useState<Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string }>>>({});
   const [historyMap, setHistoryMap] = useState<Record<string, Array<Record<string, unknown>>>>({});
@@ -98,6 +98,17 @@ export default function AdminKycVerificationPage() {
     }
   };
 
+  const handleReEvaluate = async (userId: string) => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.reEvaluateKyc(userId, token);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'AI re-evaluation failed.');
+    }
+  };
+
   const handleViewHistory = async (userId: string) => {
     try {
       const token = (await user?.getIdToken()) || undefined;
@@ -124,9 +135,9 @@ export default function AdminKycVerificationPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-navy">Admin KYC Verification Dashboard</h1>
+        <h1 className="text-2xl font-bold text-navy">Admin AI Verification &amp; KYC Monitoring</h1>
         <p className="mt-1 text-xs text-ink-muted">
-          Verify individual Aadhaar/PAN identity submissions and approve eligibility for Free Trial and Paid Subscriptions.
+          AI/ML-assisted Aadhaar &amp; PAN authenticity analysis, fraud risk scoring, duplicate identity detection, and manual review decisions.
         </p>
       </div>
 
@@ -137,7 +148,11 @@ export default function AdminKycVerificationPage() {
           aria-label="Filter KYC Status"
           className="rounded-md border border-surface-border px-3 py-1.5"
         >
-          <option value="pending_verification">Pending Verification</option>
+          <option value="manual_review_required">Manual Review Required</option>
+          <option value="processing">Processing</option>
+          <option value="ai_verification_completed">AI Verification Completed</option>
+          <option value="official_verification_pending">Official Verification Pending</option>
+          <option value="pending_verification">Pending Verification (Legacy)</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="resubmission_required">Resubmission Required</option>
@@ -208,8 +223,66 @@ export default function AdminKycVerificationPage() {
                     Masked Aadhaar: {k.aadhaar_masked} · Masked PAN: {k.pan_masked}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    Docs: Aadhaar Front ({k.aadhaar_front_uploaded ? 'Yes' : 'No'}), Back ({k.aadhaar_back_uploaded ? 'Yes' : 'No'}), PAN ({k.pan_card_uploaded ? 'Yes' : 'No'}), Photo ({k.photo_uploaded ? 'Yes' : 'No'})
+                    Docs: Aadhaar Front ({k.aadhaar_front_uploaded ? 'Yes' : 'No'}), Back ({k.aadhaar_back_uploaded ? 'Yes' : 'No'}), e-Aadhaar ({k.e_aadhaar_uploaded ? 'Yes' : 'No'}), PAN ({k.pan_card_uploaded ? 'Yes' : 'No'}), e-PAN ({k.e_pan_uploaded ? 'Yes' : 'No'}), Photo ({k.photo_uploaded ? 'Yes' : 'No'})
                   </p>
+
+                  {/* AI/ML Verification & Fraud Monitoring Panel */}
+                  <div className="mt-3 grid gap-2 rounded-lg border border-surface-border bg-surface-muted p-3 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <span className="text-ink-muted">Risk Score &amp; Level</span>
+                      <p className="font-semibold text-navy">
+                        {typeof k.risk_score === 'number' ? `${k.risk_score}/100` : 'N/A'} ({(k.risk_level || 'low').toUpperCase()})
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">OCR Extraction Status</span>
+                      <p className="font-semibold text-navy">{k.ocr_status || 'pending'}</p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">Document Authenticity</span>
+                      <p className="font-semibold text-navy">{k.authenticity_status || 'pending'}</p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">Aadhaar Verification Result</span>
+                      <p className="font-medium text-navy">{k.aadhaar_verification_result || 'not_evaluated'}</p>
+                      <p className="text-[10px] text-ink-muted">Official: {k.aadhaar_official_status || 'not_checked'}</p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">PAN Verification Result</span>
+                      <p className="font-medium text-navy">{k.pan_verification_result || 'not_evaluated'}</p>
+                      <p className="text-[10px] text-ink-muted">Official: {k.pan_official_status || 'not_checked'}</p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">Duplicate Identity Alert</span>
+                      <p className={k.duplicate_alert ? 'font-bold text-red-600' : 'font-semibold text-emerald-700'}>
+                        {k.duplicate_alert ? 'ALERT: Duplicate Detected' : 'Clear (Unique Identity)'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {k.cross_document_match && (
+                    <p className="mt-2 text-[11px] text-navy">
+                      <span className="font-semibold">Cross-Document Match:</span> Name={k.cross_document_match.name_match_level} ({k.cross_document_match.name_similarity}), DOB={k.cross_document_match.dob_match}, Classification={k.cross_document_match.classification_consistent ? 'Consistent' : 'Incomplete/Mismatch'}
+                    </p>
+                  )}
+
+                  {k.risk_indicators && k.risk_indicators.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {k.risk_indicators.map((ind) => (
+                        <span key={ind} className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] text-amber-900">
+                          {ind}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {k.ai_explanation && (
+                    <p className="mt-2 rounded border border-slate-200 bg-white p-2 text-[11px] text-slate-700">
+                      <span className="font-semibold text-navy">AI Explanation: </span>
+                      {k.ai_explanation}
+                    </p>
+                  )}
+
                   {k.reviewed_at && (
                     <p className="mt-1 text-[11px] text-ink-muted">
                       Reviewed by <span className="font-mono text-navy">{k.reviewed_by}</span> on {k.reviewed_at.slice(0, 19).replace('T', ' ')}
@@ -219,6 +292,9 @@ export default function AdminKycVerificationPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => void handleReEvaluate(k.user_id)}>
+                    Re-run AI Check
+                  </Button>
                   <Button size="sm" variant="outline" onClick={() => void handleInspectDocs(k.user_id)}>
                     Inspect Docs
                   </Button>

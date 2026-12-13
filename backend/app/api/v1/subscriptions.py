@@ -123,9 +123,20 @@ def submit_kyc(
 async def upload_kyc_document(
     doc_type: str,
     file: UploadFile = File(...),
+    pdf_password: Optional[str] = Query(default=None),
     user: Dict[str, Any] = Depends(get_current_user),
 ) -> KycProfileRecord:
-    return await subscription_service.upload_kyc_document(user["uid"], doc_type, file)
+    return await subscription_service.upload_kyc_document(user["uid"], doc_type, file, pdf_password=pdf_password)
+
+
+@public_router.post("/kyc/evaluate", response_model=KycProfileRecord)
+def evaluate_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> KycProfileRecord:
+    return subscription_service.evaluate_kyc_documents(user["uid"], actor_uid=user["uid"])
+
+
+@public_router.get("/kyc/download-permission")
+def get_my_download_permission(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    return subscription_service.check_download_permission(user["uid"])
 
 
 # ------------------------------------------------------------------
@@ -161,6 +172,14 @@ def admin_review_kyc(
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> KycProfileRecord:
     return subscription_service.review_kyc(user_id, payload, actor["uid"])
+
+
+@admin_router.post("/kyc/{user_id}/re-evaluate", response_model=KycProfileRecord)
+def admin_re_evaluate_kyc(
+    user_id: str,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> KycProfileRecord:
+    return subscription_service.evaluate_kyc_documents(user_id, actor_uid=actor["uid"])
 
 
 @admin_router.get("/kyc/{user_id}/history")

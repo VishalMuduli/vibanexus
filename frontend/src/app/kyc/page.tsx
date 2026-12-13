@@ -18,6 +18,8 @@ export default function KycVerificationPage() {
   const [email, setEmail] = useState('');
   const [aadhaarOrVid, setAadhaarOrVid] = useState('');
   const [panNumber, setPanNumber] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [pdfPassword, setPdfPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [mobileVerified, setMobileVerified] = useState(false);
@@ -112,6 +114,7 @@ export default function KycVerificationPage() {
         email: email.trim(),
         aadhaar_or_vid: aadhaarOrVid.trim(),
         pan_number: panNumber.trim().toUpperCase(),
+        date_of_birth: dateOfBirth.trim() || undefined,
         consent_accepted: consentAccepted,
       });
       setKyc(saved);
@@ -129,10 +132,10 @@ export default function KycVerificationPage() {
     setMsg(null);
     setUploadProgress((prev) => ({ ...prev, [docType]: 35 }));
     try {
-      const updated = await apiClient.kyc.uploadDocument(docType, file);
+      const updated = await apiClient.kyc.uploadDocument(docType, file, undefined, docType === 'e_aadhaar' ? pdfPassword.trim() || undefined : undefined);
       setUploadProgress((prev) => ({ ...prev, [docType]: 100 }));
       setKyc(updated);
-      setMsg(`${docType.replace(/_/g, ' ')} encrypted & uploaded securely.`);
+      setMsg(`${docType.replace(/_/g, ' ')} encrypted, uploaded, and analyzed by AI verification engine.`);
     } catch (err) {
       setUploadProgress((prev) => {
         const next = { ...prev };
@@ -278,13 +281,13 @@ export default function KycVerificationPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block font-medium text-navy">Aadhaar / VID Number *</label>
+              <label className="mb-1 block font-medium text-navy">Aadhaar / Masked Aadhaar / VID *</label>
               <input
                 type="password"
                 required
                 value={aadhaarOrVid}
                 onChange={(e) => setAadhaarOrVid(e.target.value)}
-                placeholder="12-digit Aadhaar or 16-digit VID"
+                placeholder="XXXX-XXXX-1234, 12-digit Aadhaar, or 16-digit VID"
                 className="w-full rounded-md border border-surface-border px-3 py-2"
               />
             </div>
@@ -298,6 +301,16 @@ export default function KycVerificationPage() {
                 onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
                 placeholder="ABCDE1234F"
                 className="w-full rounded-md border border-surface-border px-3 py-2 font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium text-navy">Date of Birth (Optional, DD/MM/YYYY)</label>
+              <input
+                type="text"
+                value={dateOfBirth}
+                onChange={(e) => setDateOfBirth(e.target.value)}
+                placeholder="DD/MM/YYYY"
+                className="w-full rounded-md border border-surface-border px-3 py-2"
               />
             </div>
           </div>
@@ -322,12 +335,30 @@ export default function KycVerificationPage() {
 
       {kyc && (
         <Card className="p-6 text-xs">
-          <h2 className="text-sm font-semibold text-navy">2. Upload Identity Documents (JPG, JPEG, PNG, PDF)</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-navy">2. Upload Identity Documents (JPG, JPEG, PNG, PDF)</h2>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Document uploads and AI verification never consume your download credits.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="password"
+                value={pdfPassword}
+                onChange={(e) => setPdfPassword(e.target.value)}
+                placeholder="e-Aadhaar PDF password (if locked)"
+                className="rounded border border-surface-border px-2.5 py-1 text-[11px]"
+              />
+            </div>
+          </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {[
-              { key: 'aadhaar_front', label: 'Aadhaar Front', done: kyc.aadhaar_front_uploaded },
-              { key: 'aadhaar_back', label: 'Aadhaar Back', done: kyc.aadhaar_back_uploaded },
-              { key: 'pan_card', label: 'PAN Card', done: kyc.pan_card_uploaded },
+              { key: 'aadhaar_front', label: 'Aadhaar Card Front (Image/PDF)', done: kyc.aadhaar_front_uploaded },
+              { key: 'aadhaar_back', label: 'Aadhaar Card Back (Image/PDF)', done: kyc.aadhaar_back_uploaded },
+              { key: 'e_aadhaar', label: 'e-Aadhaar / Masked Aadhaar PDF', done: Boolean(kyc.e_aadhaar_uploaded) },
+              { key: 'pan_card', label: 'PAN Card (Image/PDF)', done: kyc.pan_card_uploaded },
+              { key: 'e_pan', label: 'e-PAN PDF', done: Boolean(kyc.e_pan_uploaded) },
               { key: 'photo', label: 'User Photograph (Optional)', done: kyc.photo_uploaded },
             ].map((doc) => {
               const pct = uploadProgress[doc.key];

@@ -12,6 +12,10 @@ class PlanCode(str, Enum):
 
 class KycStatus(str, Enum):
     NOT_SUBMITTED = "not_submitted"
+    PROCESSING = "processing"
+    AI_VERIFICATION_COMPLETED = "ai_verification_completed"
+    OFFICIAL_VERIFICATION_PENDING = "official_verification_pending"
+    MANUAL_REVIEW_REQUIRED = "manual_review_required"
     PENDING_VERIFICATION = "pending_verification"
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -40,9 +44,41 @@ class KycSubmissionRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=200)
     mobile_number: str = Field(..., min_length=10, max_length=15)
     email: str
-    aadhaar_or_vid: str = Field(..., min_length=8, max_length=20)
+    aadhaar_or_vid: str = Field(..., min_length=4, max_length=24)
     pan_number: str = Field(..., min_length=10, max_length=10)
+    date_of_birth: Optional[str] = Field(default=None, max_length=20)
     consent_accepted: bool = True
+    third_party_ai_consent: bool = False
+
+
+class DocumentForensicsReport(BaseModel):
+    doc_type: str
+    detected_class: str = "unknown"  # aadhaar_card | e_aadhaar_pdf | aadhaar_masked_pdf | pan_card | e_pan_pdf | photograph | unknown
+    class_confidence: float = 0.0
+    ocr_status: str = "not_run"  # extracted | partial | unavailable | password_protected | failed
+    ocr_confidence: float = 0.0
+    extracted_fields: Dict[str, Any] = Field(default_factory=dict)  # always masked!
+    quality_passed: bool = False
+    quality_metrics: Dict[str, Any] = Field(default_factory=dict)
+    manipulation_detected: bool = False
+    manipulation_indicators: List[str] = Field(default_factory=list)
+    ela_score: Optional[float] = None
+    layout_valid: bool = False
+    layout_anchors_found: List[str] = Field(default_factory=list)
+    file_sha256: str = ""
+    perceptual_dhash: Optional[str] = None
+    duplicate_doc_detected: bool = False
+    duplicate_user_ids: List[str] = Field(default_factory=list)
+    risk_indicators: List[str] = Field(default_factory=list)
+    analyzed_at: str = ""
+
+
+class CrossDocumentMatchResult(BaseModel):
+    name_match_level: str = "not_evaluated"  # exact | strong_match | partial_or_initial_match | mismatch | not_evaluated
+    name_similarity: float = 0.0
+    dob_match: str = "not_available"  # match | year_match | mismatch | not_available
+    classification_consistent: bool = False
+    notes: List[str] = Field(default_factory=list)
 
 
 class KycProfileRecord(BaseModel):
@@ -55,18 +91,39 @@ class KycProfileRecord(BaseModel):
     email_verified: bool = False
     aadhaar_masked: str
     pan_masked: str
-    status: KycStatus = KycStatus.PENDING_VERIFICATION
+    date_of_birth: Optional[str] = None
+    status: KycStatus = KycStatus.PROCESSING
     aadhaar_front_uploaded: bool = False
     aadhaar_back_uploaded: bool = False
     pan_card_uploaded: bool = False
     photo_uploaded: bool = False
+    e_aadhaar_uploaded: bool = False
+    e_pan_uploaded: bool = False
     consent_accepted: bool = True
+    third_party_ai_consent: bool = False
     consent_timestamp: Optional[str] = None
     rejection_remarks: Optional[str] = None
     reviewed_by: Optional[str] = None
     reviewed_at: Optional[str] = None
     submitted_at: str
     updated_at: str
+    # AI/ML Verification & Fraud Detection fields
+    risk_score: float = 0.0
+    risk_level: str = "low"  # low | medium | high | critical
+    ocr_status: str = "pending"
+    authenticity_status: str = "pending"
+    aadhaar_verification_result: Optional[str] = None
+    pan_verification_result: Optional[str] = None
+    aadhaar_official_status: str = "not_checked"  # verified | failed | unavailable | pending | not_checked
+    pan_official_status: str = "not_checked"  # verified | failed | unavailable | pending | not_checked
+    duplicate_alert: bool = False
+    risk_indicators: List[str] = Field(default_factory=list)
+    ai_explanation: Optional[str] = None
+    decision_reasons: List[str] = Field(default_factory=list)
+    cross_document_match: Optional[CrossDocumentMatchResult] = None
+    document_reports: Dict[str, DocumentForensicsReport] = Field(default_factory=dict)
+    evaluated_at: Optional[str] = None
+    retention_expires_at: Optional[str] = None
 
 
 class KycReviewRequest(BaseModel):

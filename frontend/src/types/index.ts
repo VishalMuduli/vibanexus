@@ -767,11 +767,45 @@ export interface ResourceVersionItem {
 export type PlanCode = 'free_trial' | 'basic' | 'standard' | 'premium';
 export type KycStatus =
   | 'not_submitted'
+  | 'processing'
+  | 'ai_verification_completed'
+  | 'official_verification_pending'
+  | 'manual_review_required'
   | 'pending_verification'
   | 'approved'
   | 'rejected'
   | 'resubmission_required'
   | 'suspended';
+
+export interface DocumentForensicsReport {
+  doc_type: string;
+  detected_class: string;
+  class_confidence: number;
+  ocr_status: string;
+  ocr_confidence: number;
+  extracted_fields: Record<string, unknown>;
+  quality_passed: boolean;
+  quality_metrics: Record<string, unknown>;
+  manipulation_detected: boolean;
+  manipulation_indicators: string[];
+  ela_score?: number | null;
+  layout_valid: boolean;
+  layout_anchors_found: string[];
+  file_sha256: string;
+  perceptual_dhash?: string | null;
+  duplicate_doc_detected: boolean;
+  duplicate_user_ids: string[];
+  risk_indicators: string[];
+  analyzed_at: string;
+}
+
+export interface CrossDocumentMatchResult {
+  name_match_level: string;
+  name_similarity: number;
+  dob_match: string;
+  classification_consistent: boolean;
+  notes: string[];
+}
 
 export interface SubscriptionPlanConfig {
   plan_code: PlanCode;
@@ -793,18 +827,38 @@ export interface KycProfileRecord {
   email_verified: boolean;
   aadhaar_masked: string;
   pan_masked: string;
+  date_of_birth?: string | null;
   status: KycStatus;
   aadhaar_front_uploaded: boolean;
   aadhaar_back_uploaded: boolean;
   pan_card_uploaded: boolean;
   photo_uploaded: boolean;
+  e_aadhaar_uploaded?: boolean;
+  e_pan_uploaded?: boolean;
   consent_accepted?: boolean;
+  third_party_ai_consent?: boolean;
   consent_timestamp?: string | null;
   rejection_remarks?: string | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
   submitted_at: string;
   updated_at: string;
+  risk_score?: number;
+  risk_level?: string;
+  ocr_status?: string;
+  authenticity_status?: string;
+  aadhaar_verification_result?: string | null;
+  pan_verification_result?: string | null;
+  aadhaar_official_status?: string;
+  pan_official_status?: string;
+  duplicate_alert?: boolean;
+  risk_indicators?: string[];
+  ai_explanation?: string | null;
+  decision_reasons?: string[];
+  cross_document_match?: CrossDocumentMatchResult | null;
+  document_reports?: Record<string, DocumentForensicsReport>;
+  evaluated_at?: string | null;
+  retention_expires_at?: string | null;
 }
 
 export interface PaymentTransactionRecord {

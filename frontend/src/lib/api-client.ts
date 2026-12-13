@@ -1011,11 +1011,28 @@ export const apiClient = {
     getMe: (token?: string) => request<KycProfileRecord | null>('/kyc/me', { token }),
     submit: (payload: Record<string, unknown>, token?: string) =>
       request<KycProfileRecord>('/kyc/submit', { method: 'POST', token, body: JSON.stringify(payload) }),
-    uploadDocument: (docType: string, file: File, token?: string) => {
+    uploadDocument: (docType: string, file: File, token?: string, pdfPassword?: string) => {
       const fd = new FormData();
       fd.append('file', file);
-      return request<KycProfileRecord>(`/kyc/upload/${docType}`, { method: 'POST', token, body: fd });
+      const q = pdfPassword ? `?pdf_password=${encodeURIComponent(pdfPassword)}` : '';
+      return request<KycProfileRecord>(`/kyc/upload/${docType}${q}`, { method: 'POST', token, body: fd });
     },
+    evaluate: (token?: string) =>
+      request<KycProfileRecord>('/kyc/evaluate', { method: 'POST', token }),
+    getDownloadPermission: (token?: string) =>
+      request<{
+        download_allowed: boolean;
+        kyc_status: string;
+        account_status: string;
+        subscription_active: boolean;
+        subscription_expired?: boolean;
+        plan_code?: string | null;
+        daily_limit: number;
+        downloads_used_today: number;
+        remaining_today: number;
+        next_reset_at_ist?: string;
+        reasons: string[];
+      }>('/kyc/download-permission', { token }),
   },
 
   adminKycAndSubs: {
@@ -1034,6 +1051,11 @@ export const apiClient = {
         method: 'POST',
         token,
         body: JSON.stringify(payload),
+      }),
+    reEvaluateKyc: (userId: string, token?: string) =>
+      request<KycProfileRecord>(`/admin/kyc/${userId}/re-evaluate`, {
+        method: 'POST',
+        token,
       }),
     listSubscriptions: (q?: string, token?: string) =>
       request<Array<Record<string, unknown>>>(

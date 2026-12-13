@@ -1,11 +1,26 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, ExternalLink, FileCheck2, Loader2, Lock } from 'lucide-react';
+import Link from 'next/link';
+import { Download, ExternalLink, FileCheck2, Loader2, Lock, ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiClient, type PublicDownloadableFileItem } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+
+interface DownloadPermissionState {
+  download_allowed: boolean;
+  kyc_status: string;
+  account_status: string;
+  subscription_active: boolean;
+  subscription_expired?: boolean;
+  plan_code?: string | null;
+  daily_limit: number;
+  downloads_used_today: number;
+  remaining_today: number;
+  next_reset_at_ist?: string;
+  reasons: string[];
+}
 
 interface Props {
   resourceId: string;
@@ -21,6 +36,7 @@ function formatBytes(bytes?: number | null): string {
 export function ResourceDownloadSection({ resourceId }: Props) {
   const { user } = useAuth();
   const [files, setFiles] = useState<PublicDownloadableFileItem[]>([]);
+  const [permission, setPermission] = useState<DownloadPermissionState | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -32,12 +48,19 @@ export function ResourceDownloadSection({ resourceId }: Props) {
     try {
       const list = await apiClient.downloadVerification.listPublicFiles(resourceId);
       setFiles(list);
+      if (user) {
+        const token = (await user.getIdToken()) || undefined;
+        const perm = await apiClient.kyc.getDownloadPermission(token).catch(() => null);
+        setPermission(perm);
+      } else {
+        setPermission(null);
+      }
     } catch {
       setFiles([]);
     } finally {
       setLoading(false);
     }
-  }, [resourceId]);
+  }, [resourceId, user]);
 
   useEffect(() => {
     loadFiles();
@@ -58,6 +81,11 @@ export function ResourceDownloadSection({ resourceId }: Props) {
       );
       setStatusMsg(auth.message);
       window.open(auth.download_url, '_blank', 'noopener,noreferrer');
+      if (user) {
+        const token2 = (await user.getIdToken()) || undefined;
+        const perm = await apiClient.kyc.getDownloadPermission(token2).catch(() => null);
+        setPermission(perm);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Download authorization failed.');
     } finally {
@@ -75,10 +103,75 @@ export function ResourceDownloadSection({ resourceId }: Props) {
 
   return (
     <Card className="p-5">
-      <div className="flex items-center gap-2">
-        <FileCheck2 className="h-4 w-4 text-teal" />
-        <h2 className="text-sm font-semibold text-navy">Verified Resource Files & Download</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <FileCheck2 className="h-4 w-4 text-teal" />
+          <h2 className="text-sm font-semibold text-navy">Verified Resource Files & Download</h2>
+        </div>
+        {permission && permission.download_allowed && (
+          <StatusBadge variant="success">
+            Remaining Today: {permission.remaining_today} / {permission.daily_limit}
+          </StatusBadge>
+        )}
       </div>
+
+      {!user && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-surface-border bg-surface-muted px-3 py-2 text-xs text-ink-muted">
+          <span>Sign in, complete Aadhaar/PAN verification, and activate a plan to download verified GIS files.</span>
+          <Link href="/login" className="font-semibold text-navy hover:underline">
+            Sign In →
+          </Link>
+        </div>
+      )}
+
+      {user && permission && !permission.download_allowed && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+          <div className="flex items-start gap-2">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              {permission.kyc_status !== 'approved' ? (
+                <p>
+                  Downloads are disabled while your identity verification is{' '}
+                  <strong>{permission.kyc_status.replace(/_/g, ' ').toUpperCase()}</strong>. Please upload your Aadhaar and PAN documents.
+                </p>
+              ) : !permission.subscription_active ? (
+                <p>
+                  {permission.subscription_expired
+                    ? 'Your subscription has expired. Renew your plan to resume downloads.'
+                    : 'No active subscription found. Purchase a plan to start downloading.'}
+                </p>
+              ) : permission.remaining_today <= 0 ? (
+                <p>
+                  Daily download limit ({permission.daily_limit}) reached. Next quota reset:{' '}
+                  <strong>
+                    {permission.next_reset_at_ist
+                      ? `${permission.next_reset_at_ist.slice(0, 16).replace('T', ' ')} IST`
+                      : '12:00 AM IST'}
+                  </strong>
+                  .
+                </p>
+              ) : (
+                <p>{permission.reasons.join(' ')}</p>
+              )}
+            </div>
+          </div>
+          {permission.kyc_status !== 'approved' ? (
+            <Link
+              href="/dashboard/identity-verification"
+              className="rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-light"
+            >
+              Upload Identity Documents
+            </Link>
+          ) : !permission.subscription_active ? (
+            <Link
+              href="/dashboard/subscription"
+              className="rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-light"
+            >
+              {permission.subscription_expired ? 'Renew Subscription' : 'Purchase Subscription'}
+            </Link>
+          ) : null}
+        </div>
+      )}
 
       {errorMsg ? (
         <div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -134,9 +227,9 @@ export function ResourceDownloadSection({ resourceId }: Props) {
                 {item.downloadable ? (
                   <button
                     type="button"
-                    disabled={isBusy}
+                    disabled={isBusy || Boolean(user && permission && !permission.download_allowed)}
                     onClick={() => handleDownload(item, key)}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-navy px-3.5 py-2 text-xs font-medium text-white hover:bg-navy-light disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-navy px-3.5 py-2 text-xs font-medium text-white hover:bg-navy-light disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

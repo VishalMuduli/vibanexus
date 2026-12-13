@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
 
+    # Document Verification & Authoritative KYC Providers (Privacy & Legal Compliance)
+    UIDAI_VERIFICATION_MODE: str = "offline_xml"  # offline_xml | authorized_api
+    UIDAI_AUTH_API_URL: str = ""
+    UIDAI_AUTH_API_KEY: str = ""
+    PAN_VERIFICATION_API_URL: str = ""
+    PAN_VERIFICATION_API_KEY: str = ""
+    ALLOW_THIRD_PARTY_AI_DOCUMENT_OCR: bool = False
+    KYC_RETENTION_DAYS: int = 365
+
     # Server-side Super Admin Allowlist (never exposed to public frontend)
     SUPER_ADMIN_EMAILS: str = "mudulivishal6@gmail.com"
 

@@ -16,6 +16,7 @@ from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import get_settings
 from app.models.subscription import (
+    DocumentForensicsReport,
     KycProfileRecord,
     KycReviewRequest,
     KycStatus,
@@ -28,6 +29,11 @@ from app.models.subscription import (
     SubscriptionPlanConfig,
     UserDashboardSummary,
     UserSubscriptionRecord,
+)
+from app.services.document_verification_engine import (
+    document_verification_engine,
+    hamming_distance_hex,
+    verify_verhoeff,
 )
 from app.services.firebase_service import firebase_service
 
@@ -233,9 +239,19 @@ class SubscriptionService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid mobile number.")
         norm_mobile = digits[-10:]
 
-        aadhaar_digits = re.sub(r"\D", "", payload.aadhaar_or_vid)
-        if len(aadhaar_digits) not in (12, 16) and len(payload.aadhaar_or_vid.strip()) < 8:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a valid 12-digit Aadhaar or 16-digit VID.")
+        raw_aadhaar_input = payload.aadhaar_or_vid.strip().upper()
+        aadhaar_digits = re.sub(r"\D", "", raw_aadhaar_input)
+        is_masked_input = bool(re.match(r"^[X*]{4}[\s-]?[X*]{4}[\s-]?\d{4}$", raw_aadhaar_input))
+        aadhaar_verhoeff_ok: Optional[bool] = None
+        if is_masked_input:
+            aadhaar_verhoeff_ok = None
+        elif len(aadhaar_digits) == 12:
+            aadhaar_verhoeff_ok = verify_verhoeff(aadhaar_digits)
+        elif len(aadhaar_digits) != 16 and len(raw_aadhaar_input) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Enter a valid 12-digit Aadhaar, 16-digit VID, or masked Aadhaar (XXXX-XXXX-1234).",
+            )
         pan_clean = payload.pan_number.strip().upper()
         if not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]$", pan_clean):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PAN format (expected e.g. ABCDE1234F).")
@@ -300,6 +316,8 @@ class SubscriptionService:
         )
 
         now = _now_iso()
+        retention_days = max(30, int(get_settings().KYC_RETENTION_DAYS))
+        retention_expires = (_now_utc() + timedelta(days=retention_days)).isoformat()
         kyc_id = existing_own.get("kyc_id") if existing_own else f"kyc_{uuid4().hex[:12]}"
         doc = {
             "kyc_id": kyc_id,
@@ -311,27 +329,40 @@ class SubscriptionService:
             "email_verified": email_ok,
             "aadhaar_masked": _mask_aadhaar(payload.aadhaar_or_vid),
             "pan_masked": _mask_pan(pan_clean),
+            "aadhaar_verhoeff_valid": aadhaar_verhoeff_ok,
+            "date_of_birth": payload.date_of_birth.strip() if payload.date_of_birth else (existing_own.get("date_of_birth") if existing_own else None),
             "aadhaar_fingerprint": aadhaar_fp,
             "pan_fingerprint": pan_fp,
-            "status": KycStatus.PENDING_VERIFICATION.value,
+            "status": KycStatus.PROCESSING.value,
             "aadhaar_front_uploaded": bool(existing_own and existing_own.get("aadhaar_front_uploaded")),
             "aadhaar_back_uploaded": bool(existing_own and existing_own.get("aadhaar_back_uploaded")),
             "pan_card_uploaded": bool(existing_own and existing_own.get("pan_card_uploaded")),
             "photo_uploaded": bool(existing_own and existing_own.get("photo_uploaded")),
+            "e_aadhaar_uploaded": bool(existing_own and existing_own.get("e_aadhaar_uploaded")),
+            "e_pan_uploaded": bool(existing_own and existing_own.get("e_pan_uploaded")),
             "consent_accepted": True,
+            "third_party_ai_consent": bool(payload.third_party_ai_consent),
             "consent_timestamp": now,
             "rejection_remarks": None,
             "reviewed_by": None,
             "reviewed_at": None,
             "submitted_at": existing_own.get("submitted_at") if existing_own else now,
             "updated_at": now,
+            "retention_expires_at": retention_expires,
         }
         firebase_service.set_document(KYC_COL, user_id, doc)
-        self._notify(user_id, "KYC submitted for administrator verification.")
+        self._notify(user_id, "Identity verification details submitted. Upload Aadhaar and PAN documents for AI/ML verification.")
         return self._to_kyc_record(doc)
 
-    async def upload_kyc_document(self, user_id: str, doc_type: str, file: UploadFile) -> KycProfileRecord:
-        if doc_type not in ("aadhaar_front", "aadhaar_back", "pan_card", "photo"):
+    async def upload_kyc_document(
+        self,
+        user_id: str,
+        doc_type: str,
+        file: UploadFile,
+        pdf_password: Optional[str] = None,
+    ) -> KycProfileRecord:
+        allowed_doc_types = ("aadhaar_front", "aadhaar_back", "e_aadhaar", "pan_card", "e_pan", "photo")
+        if doc_type not in allowed_doc_types:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid KYC document type.")
         kyc = firebase_service.get_document(KYC_COL, user_id)
         if not kyc:
@@ -344,6 +375,48 @@ class SubscriptionService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="KYC document must be between 1 byte and 10 MB.")
 
         self._validate_and_scan_kyc_bytes(filename, content)
+
+        # Run AI/ML Document Authenticity, OCR, Quality & Forensics Analysis (never consumes download credits)
+        report = document_verification_engine.analyze_document(
+            doc_type=doc_type,
+            filename=filename,
+            content=content,
+            pdf_password=pdf_password,
+        )
+
+        # Duplicate document detection across other users (SHA-256 & perceptual dHash)
+        dup_users: List[str] = []
+        for existing_doc in firebase_service.list_documents(KYC_DOCS_COL):
+            other_uid = existing_doc.get("user_id")
+            if not other_uid or other_uid == user_id:
+                continue
+            other_sha = existing_doc.get("file_sha256")
+            other_dhash = existing_doc.get("perceptual_dhash")
+            if other_sha and other_sha == report.file_sha256:
+                dup_users.append(str(other_uid))
+            elif report.perceptual_dhash and other_dhash and hamming_distance_hex(report.perceptual_dhash, other_dhash) <= 6:
+                dup_users.append(str(other_uid))
+        if dup_users:
+            dup_users = list(dict.fromkeys(dup_users))
+            report.duplicate_doc_detected = True
+            report.duplicate_user_ids = dup_users
+            report.risk_indicators.append("reused_document_across_accounts")
+            alert_id = f"dup_{uuid4().hex[:12]}"
+            firebase_service.set_document(
+                DUPLICATE_CHECKS_COL,
+                alert_id,
+                {
+                    "alert_id": alert_id,
+                    "attempted_user_id": user_id,
+                    "matched_user_id": dup_users[0],
+                    "match_reasons": ["reused_document_file"],
+                    "attempted_email": kyc.get("email", ""),
+                    "masked_aadhaar": kyc.get("aadhaar_masked", ""),
+                    "masked_pan": kyc.get("pan_masked", ""),
+                    "doc_type": doc_type,
+                    "detected_at": _now_iso(),
+                },
+            )
 
         # Encrypt KYC document at rest and store privately (never expose public URL)
         encrypted_bytes = _get_fernet().encrypt(content)
@@ -370,12 +443,88 @@ class SubscriptionService:
                 "size_bytes": len(content),
                 "storage_path": storage_path,
                 "encrypted": True,
+                "file_sha256": report.file_sha256,
+                "perceptual_dhash": report.perceptual_dhash,
+                "forensics_report": report.model_dump(mode="json"),
                 "uploaded_at": _now_iso(),
             },
         )
         kyc[f"{doc_type}_uploaded"] = True
+        reports_map = dict(kyc.get("document_reports") or {})
+        reports_map[doc_type] = report.model_dump(mode="json")
+        kyc["document_reports"] = reports_map
         kyc["updated_at"] = _now_iso()
         firebase_service.set_document(KYC_COL, user_id, kyc)
+
+        return self.evaluate_kyc_documents(user_id)
+
+    def evaluate_kyc_documents(self, user_id: str, actor_uid: str = "ai_verification_engine") -> KycProfileRecord:
+        """Run cross-document matching, authoritative checks, fraud scoring, and decision engine."""
+        kyc = firebase_service.get_document(KYC_COL, user_id)
+        if not kyc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC profile not found.")
+
+        raw_reports = dict(kyc.get("document_reports") or {})
+        parsed_reports: Dict[str, DocumentForensicsReport] = {}
+        dup_doc_users: List[str] = []
+        for k, v in raw_reports.items():
+            try:
+                rep = DocumentForensicsReport(**v)
+                parsed_reports[k] = rep
+                if rep.duplicate_doc_detected:
+                    dup_doc_users.extend(rep.duplicate_user_ids)
+            except Exception:
+                pass
+
+        dup_identity = any(
+            a.get("attempted_user_id") == user_id for a in firebase_service.list_documents(DUPLICATE_CHECKS_COL)
+        )
+
+        eval_result = document_verification_engine.evaluate_application(
+            kyc_doc=kyc,
+            reports=parsed_reports,
+            duplicate_doc_users=list(dict.fromkeys(dup_doc_users)),
+            duplicate_identity_alert=dup_identity,
+        )
+
+        previous_status = str(kyc.get("status", KycStatus.PROCESSING.value))
+        # Preserve admin-suspended state if already suspended
+        if previous_status == KycStatus.SUSPENDED.value:
+            new_status = KycStatus.SUSPENDED.value
+        else:
+            new_status = eval_result["status"]
+
+        kyc["status"] = new_status
+        kyc["risk_score"] = eval_result["risk_score"]
+        kyc["risk_level"] = eval_result["risk_level"]
+        kyc["risk_indicators"] = eval_result["risk_indicators"]
+        kyc["decision_reasons"] = eval_result["decision_reasons"]
+        kyc["ai_explanation"] = eval_result["ai_explanation"]
+        kyc["ocr_status"] = eval_result["ocr_status"]
+        kyc["authenticity_status"] = eval_result["authenticity_status"]
+        kyc["aadhaar_verification_result"] = eval_result["aadhaar_verification_result"]
+        kyc["pan_verification_result"] = eval_result["pan_verification_result"]
+        kyc["aadhaar_official_status"] = eval_result["aadhaar_official_status"]
+        kyc["pan_official_status"] = eval_result["pan_official_status"]
+        kyc["duplicate_alert"] = bool(dup_identity or dup_doc_users)
+        kyc["cross_document_match"] = eval_result["cross_document_match"]
+        kyc["document_reports"] = eval_result["document_reports"]
+        kyc["evaluated_at"] = eval_result["evaluated_at"]
+        kyc["updated_at"] = _now_iso()
+        firebase_service.set_document(KYC_COL, user_id, kyc)
+
+        if new_status == KycStatus.APPROVED.value:
+            self._set_user_account_status(user_id, "active")
+
+        self._log_admin_verification(
+            user_id=user_id,
+            kyc_id=str(kyc.get("kyc_id", "")),
+            previous_status=previous_status,
+            new_status=new_status,
+            decision=new_status,
+            remarks=eval_result["ai_explanation"][:500],
+            admin_uid=actor_uid,
+        )
         return self._to_kyc_record(kyc)
 
     def _validate_and_scan_kyc_bytes(self, filename: str, content: bytes) -> None:
@@ -588,13 +737,87 @@ class SubscriptionService:
     # Free Trial & Paid Subscription Activation
     # ------------------------------------------------------------------
     def _require_approved_kyc(self, user_id: str) -> Dict[str, Any]:
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
+        if user_doc.get("account_status") == "suspended":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account is suspended. Downloads and trial activation are disabled.",
+            )
         kyc = firebase_service.get_document(KYC_COL, user_id)
         if not kyc or kyc.get("status") != KycStatus.APPROVED.value:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Admin-approved KYC verification is required before activating a trial or downloading resources.",
+                detail="Approved identity verification (KYC) is required before activating a trial or downloading resources.",
             )
         return kyc
+
+    def _ensure_free_trial_on_approval(self, user_id: str) -> None:
+        """Automatically activate the 14-day free trial once when KYC is approved and no subscription exists."""
+        kyc = firebase_service.get_document(KYC_COL, user_id)
+        if not kyc or kyc.get("status") != KycStatus.APPROVED.value:
+            return
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
+        if user_doc.get("account_status") == "suspended":
+            return
+        if self.get_active_subscription(user_id):
+            return
+        prior_trials = [
+            s for s in firebase_service.list_documents(SUBS_COL)
+            if s.get("plan_code") == PlanCode.FREE_TRIAL.value
+            and (
+                s.get("user_id") == user_id
+                or (kyc.get("aadhaar_fingerprint") and s.get("aadhaar_fingerprint") == kyc.get("aadhaar_fingerprint"))
+                or (kyc.get("pan_fingerprint") and s.get("pan_fingerprint") == kyc.get("pan_fingerprint"))
+            )
+        ]
+        if prior_trials:
+            return
+        try:
+            self.activate_free_trial(user_id)
+        except HTTPException:
+            pass
+
+    def check_download_permission(self, user_id: str) -> Dict[str, Any]:
+        """Evaluate all 5 download permission prerequisites without consuming quota."""
+        self._ensure_free_trial_on_approval(user_id)
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
+        account_status = str(user_doc.get("account_status", "active"))
+        kyc = firebase_service.get_document(KYC_COL, user_id)
+        kyc_status = str(kyc.get("status", KycStatus.NOT_SUBMITTED.value)) if kyc else KycStatus.NOT_SUBMITTED.value
+        sub = self.get_active_subscription(user_id)
+        all_user_subs = [s for s in firebase_service.list_documents(SUBS_COL) if s.get("user_id") == user_id]
+        subscription_expired = bool(not sub and any(s.get("status") == "expired" for s in all_user_subs))
+        ist_date = _ist_date_str()
+        qdoc = self._get_or_init_quota_doc(user_id, ist_date)
+        used = int(qdoc.get("downloads_used", 0))
+        reserved = len(qdoc.get("reserved_ids", []))
+        daily_limit = sub.daily_download_limit if sub else 0
+        remaining = max(0, daily_limit - used - reserved)
+        next_reset = _next_reset_ist_iso()
+
+        reasons: List[str] = []
+        if kyc_status != KycStatus.APPROVED.value:
+            reasons.append(f"Identity verification status is '{kyc_status}', must be 'approved'.")
+        if account_status == "suspended":
+            reasons.append("Account is suspended.")
+        if not sub:
+            reasons.append("No active 14-day free trial or paid subscription.")
+        if sub and remaining <= 0:
+            reasons.append(f"Daily download limit ({daily_limit}) reached for {ist_date} IST.")
+
+        return {
+            "download_allowed": len(reasons) == 0,
+            "kyc_status": kyc_status,
+            "account_status": account_status,
+            "subscription_active": bool(sub),
+            "subscription_expired": subscription_expired,
+            "plan_code": sub.plan_code.value if sub else None,
+            "daily_limit": daily_limit,
+            "downloads_used_today": used,
+            "remaining_today": remaining,
+            "next_reset_at_ist": next_reset,
+            "reasons": reasons,
+        }
 
     def activate_free_trial(self, user_id: str) -> UserSubscriptionRecord:
         kyc = self._require_approved_kyc(user_id)
@@ -925,6 +1148,7 @@ class SubscriptionService:
             }
 
     def get_user_dashboard(self, user_id: str) -> UserDashboardSummary:
+        self._ensure_free_trial_on_approval(user_id)
         kyc = self.get_kyc(user_id)
         user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
         sub = self.get_active_subscription(user_id)

@@ -8,3 +8,5 @@ python-multipart>=0.0.12,<1.0.0
 shapely>=2.0.0,<3.0.0
 pytest>=8.3.0,<9.0.0
 razorpay>=1.4.2,<3.0.0
+pillow>=10.0.0,<14.0.0
+pypdf>=4.0.0,<8.0.0
