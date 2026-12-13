@@ -69,7 +69,15 @@ async def get_current_user(
             decoded.get("email_verified") and email and email in get_settings().super_admin_email_set
         )
         if uid:
-            user_doc = firebase_service.get_document("users", uid)
+            user_doc = None
+            try:
+                from app.services.security_perf_service import security_perf_service
+                user_doc = security_perf_service.cache_get(f"user_doc:{uid}")
+                if user_doc is None:
+                    user_doc = firebase_service.get_document("users", uid) or {}
+                    security_perf_service.cache_set(f"user_doc:{uid}", user_doc, ttl_seconds=30)
+            except Exception:
+                user_doc = firebase_service.get_document("users", uid)
             if user_doc:
                 if user_doc.get("account_status") in ("suspended", "disabled"):
                     raise ForbiddenError("Your account has been suspended or disabled.")

@@ -264,6 +264,15 @@ export const apiClient = {
 
   listCategories: (activeOnly = true) =>
     request<ResourceCategoryItem[]>(`/categories?active_only=${activeOnly}`),
+  createCategory: (
+    payload: { category_name: string; slug?: string; description?: string; display_order?: number; is_active?: boolean },
+    token?: string
+  ) => request<ResourceCategoryItem>('/categories', { method: 'POST', token, body: JSON.stringify(payload) }),
+  updateCategory: (
+    categoryId: string,
+    payload: { category_name?: string; slug?: string; description?: string; display_order?: number; is_active?: boolean },
+    token?: string
+  ) => request<ResourceCategoryItem>(`/categories/${encodeURIComponent(categoryId)}`, { method: 'PATCH', token, body: JSON.stringify(payload) }),
 
   uploadConfig: {
     getPublic: () => request<UploadSettingsConfig>('/upload-config'),

@@ -99,6 +99,7 @@ class UserService:
         doc["role"] = new_role.value
         doc["updated_at"] = now
         firebase_service.set_document(USERS_COLLECTION, target_uid, doc)
+        security_perf_service.cache_invalidate_prefix(f"user_doc:{target_uid}")
 
         # Synchronize Firebase custom claims & revoke refresh tokens on role change
         claims = {

@@ -73,19 +73,27 @@ class SecurityAndPerformanceService:
     # Security Settings, Events & Alerts
     # ------------------------------------------------------------------
     def get_security_settings(self) -> SecuritySettingsConfig:
+        cached = self.cache_get("sec_settings:default")
+        if cached is not None:
+            return cached
         try:
             doc = firebase_service.get_document(SEC_SETTINGS_COL, "default")
             if doc:
-                return SecuritySettingsConfig(**doc)
+                cfg = SecuritySettingsConfig(**doc)
+                self.cache_set("sec_settings:default", cfg, ttl_seconds=60)
+                return cfg
         except Exception:
             pass
-        return SecuritySettingsConfig()
+        cfg = SecuritySettingsConfig()
+        self.cache_set("sec_settings:default", cfg, ttl_seconds=60)
+        return cfg
 
     def update_security_settings(self, payload: SecuritySettingsConfig, actor_uid: str) -> SecuritySettingsConfig:
         data = payload.model_dump(mode="json")
         data["updated_by"] = actor_uid
         data["updated_at"] = _now_iso()
         firebase_service.set_document(SEC_SETTINGS_COL, "default", data)
+        self.cache_invalidate_prefix("sec_settings:")
         self.record_security_event(
             event_type="security_configuration_changed",
             severity="medium",

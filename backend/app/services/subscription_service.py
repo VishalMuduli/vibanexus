@@ -978,6 +978,11 @@ class SubscriptionService:
         user_doc["account_status"] = account_status
         user_doc["updated_at"] = now
         firebase_service.set_document(USERS_COL, user_id, user_doc)
+        try:
+            from app.services.security_perf_service import security_perf_service
+            security_perf_service.cache_invalidate_prefix(f"user_doc:{user_id}")
+        except Exception:
+            pass
 
     def _suspend_active_subscriptions(self, user_id: str) -> None:
         for s in firebase_service.list_documents(SUBS_COL):

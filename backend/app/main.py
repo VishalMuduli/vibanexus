@@ -60,10 +60,9 @@ def create_app() -> FastAPI:
         path = request.url.path
         started = time.perf_counter()
 
-        # Apply configurable per-instance rate limiting (bypassed in TestClient unless X-Enforce-Rate-Limit is set)
+        # Apply configurable per-instance rate limiting
         client_host = request.client.host if request.client else "unknown"
-        enforce_limit = client_host != "testclient" or request.headers.get("X-Enforce-Rate-Limit") == "true"
-        if enforce_limit and not path.startswith("/health") and not path.startswith("/api/v1/health"):
+        if not path.startswith("/health") and not path.startswith("/api/v1/health"):
             sec_cfg = security_perf_service.get_security_settings()
             bucket_name, limit = _rate_bucket_for_path(path, sec_cfg.rate_limit_configuration)
             auth_hdr = request.headers.get("Authorization", "")
@@ -105,6 +104,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health.router)
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(razorpay.router, prefix=settings.API_V1_PREFIX)
     app.include_router(razorpay.router, prefix="/api")
     app.include_router(security_perf.perf_router, prefix="/api")
     app.include_router(security_perf.sec_router, prefix="/api")

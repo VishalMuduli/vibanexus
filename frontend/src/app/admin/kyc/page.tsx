@@ -1,4 +1,4 @@
-'use client';
+ 'use client';
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -59,7 +59,7 @@ function AdminKycVerificationContent() {
       const list = await apiClient.adminKycAndSubs.listKyc(statusFilter || undefined, token);
       setItems(list);
       const docEntries = await Promise.all(
-        list.map(async (item) => {
+        list.slice(0, 25).map(async (item) => {
           try {
             const docs = await apiClient.adminKycAndSubs.getKycDocs(item.user_id, token);
             return [item.user_id, docs] as const;

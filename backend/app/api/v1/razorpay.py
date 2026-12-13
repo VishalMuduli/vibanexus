@@ -69,15 +69,17 @@ async def create_razorpay_order(
     internal_order_id: Optional[str] = None
 
     uid = await _resolve_optional_uid(authorization)
+    effective_amount = payload.amount
     if payload.plan_code and uid:
         internal_order = subscription_service.create_payment_order(
             uid,
             PaymentOrderRequest(plan_code=payload.plan_code, payment_method=payload.payment_method),
         )
         internal_order_id = internal_order["order_id"]
+        effective_amount = int(internal_order["amount_inr"]) * 100
 
     order_payload: Dict[str, Any] = {
-        "amount": payload.amount,
+        "amount": effective_amount,
         "currency": payload.currency.upper(),
         "receipt": receipt,
     }

@@ -1,7 +1,9 @@
-from typing import List
+from typing import Any, Dict, List, Optional
+import re
 from app.core.exceptions import NotFoundError
 from app.models.category import ResourceCategoryItem
 from app.services.firebase_service import firebase_service
+from app.services.security_perf_service import security_perf_service
 
 COLLECTION = "resource_categories"
 
@@ -138,12 +140,18 @@ class CategoryService:
             firebase_service.set_document(COLLECTION, cat["category_id"], cat)
 
     def list_categories(self, active_only: bool = True) -> List[ResourceCategoryItem]:
+        cache_key = f"categories:list:{active_only}"
+        cached = security_perf_service.cache_get(cache_key)
+        if cached is not None:
+            return cached
         self.seed_defaults_if_empty()
         docs = firebase_service.list_documents(COLLECTION)
         items = [ResourceCategoryItem(**d) for d in docs]
         if active_only:
             items = [c for c in items if c.is_active]
-        return sorted(items, key=lambda c: c.display_order)
+        items = sorted(items, key=lambda c: c.display_order)
+        security_perf_service.cache_set(cache_key, items, ttl_seconds=60)
+        return items
 
     def get_category(self, category_id: str) -> ResourceCategoryItem:
         self.seed_defaults_if_empty()
@@ -151,6 +159,36 @@ class CategoryService:
         if not doc:
             raise NotFoundError("ResourceCategory", category_id)
         return ResourceCategoryItem(**doc)
+
+    def create_category(self, payload: Dict[str, Any]) -> ResourceCategoryItem:
+        self.seed_defaults_if_empty()
+        name = str(payload.get("category_name") or "").strip()
+        slug = str(payload.get("slug") or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"))
+        cat_id = str(payload.get("category_id") or slug.replace("-", "_"))
+        existing = firebase_service.list_documents(COLLECTION)
+        item = ResourceCategoryItem(
+            category_id=cat_id,
+            category_name=name,
+            slug=slug,
+            description=str(payload.get("description") or "").strip(),
+            icon=str(payload.get("icon") or "layers"),
+            parent_category=payload.get("parent_category") or None,
+            display_order=int(payload.get("display_order") or (len(existing) + 1)),
+            is_active=bool(payload.get("is_active", True)),
+        )
+        firebase_service.set_document(COLLECTION, cat_id, item.model_dump(mode="json"))
+        security_perf_service.cache_invalidate_prefix("categories:")
+        return item
+
+    def update_category(self, category_id: str, updates: Dict[str, Any]) -> ResourceCategoryItem:
+        current = self.get_category(category_id).model_dump(mode="json")
+        for field in ("category_name", "slug", "description", "parent_category", "display_order", "is_active"):
+            if field in updates and updates[field] is not None:
+                current[field] = updates[field]
+        updated = ResourceCategoryItem(**current)
+        firebase_service.set_document(COLLECTION, category_id, updated.model_dump(mode="json"))
+        security_perf_service.cache_invalidate_prefix("categories:")
+        return updated
 
 
 category_service = CategoryService()

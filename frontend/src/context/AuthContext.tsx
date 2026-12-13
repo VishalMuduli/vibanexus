@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onIdTokenChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
-import { getFirebaseAuth } from '@/lib/firebase';
+import { getFirebaseAnalytics, getFirebaseAuth } from '@/lib/firebase';
 import { apiClient, type UserProfile } from '@/lib/api-client';
 
 export type UserRole = 'public_user' | 'admin' | 'super_admin';
@@ -55,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    void getFirebaseAnalytics();
     const auth = getFirebaseAuth();
     if (!auth) {
       setLoading(false);

@@ -86,8 +86,24 @@ export default function SubscriptionsPage() {
       return;
     }
 
+    if (!user) {
+      setError('Please sign in first to purchase a subscription.');
+      return;
+    }
+
     if (!window.Razorpay) {
-      setError('Razorpay Checkout script is still loading. Please try again in a moment.');
+      await new Promise<void>((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('Failed to load Razorpay Checkout script.'));
+        document.body.appendChild(script);
+      }).catch(() => undefined);
+    }
+
+    if (!window.Razorpay) {
+      setError('Razorpay Checkout script failed to load. Please refresh and try again.');
       return;
     }
 
@@ -133,6 +149,7 @@ export default function SubscriptionsPage() {
         },
         handler: async (response: RazorpaySuccessResponse) => {
           try {
+            const freshToken = (await user?.getIdToken()) || token;
             const verified = await apiClient.razorpay.verifyPayment(
               {
                 razorpay_order_id: response.razorpay_order_id,
@@ -140,7 +157,7 @@ export default function SubscriptionsPage() {
                 razorpay_signature: response.razorpay_signature,
                 internal_order_id: order.internal_order_id,
               },
-              token
+              freshToken
             );
             if (verified.subscription && verified.payment) {
               const qs = new URLSearchParams({

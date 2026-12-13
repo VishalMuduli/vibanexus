@@ -55,11 +55,8 @@ class FirebaseService:
         self._memory_collections: Dict[str, InMemoryCollection] = {}
         self._local_loaded = False
 
-    def _is_test_run(self) -> bool:
-        return bool(os.getenv("PYTEST_CURRENT_TEST"))
-
     def _load_local_db(self) -> None:
-        if self._local_loaded or self._is_test_run():
+        if self._local_loaded:
             return
         self._local_loaded = True
         for path in (_LOCAL_DB_PATH, _LOCAL_TMP_DB_PATH):
@@ -77,8 +74,6 @@ class FirebaseService:
                     continue
 
     def _save_local_db(self) -> None:
-        if self._is_test_run():
-            return
         payload = {name: col._docs for name, col in self._memory_collections.items()}
         with _LOCAL_DB_LOCK:
             for path in (_LOCAL_DB_PATH, _LOCAL_TMP_DB_PATH):
