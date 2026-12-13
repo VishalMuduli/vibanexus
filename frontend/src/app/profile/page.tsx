@@ -235,18 +235,6 @@ function ProfileContent() {
       return;
     }
 
-    const hasAadhaar =
-      Boolean(stagedFiles.aadhaar_front || stagedFiles.e_aadhaar) ||
-      Boolean(kyc?.aadhaar_front_uploaded || kyc?.e_aadhaar_uploaded);
-    const hasPan =
-      Boolean(stagedFiles.pan_card || stagedFiles.e_pan) ||
-      Boolean(kyc?.pan_card_uploaded || kyc?.e_pan_uploaded);
-
-    if (!hasAadhaar || !hasPan) {
-      setGlobalError('Please upload both an Aadhaar document and a PAN document before submitting.');
-      return;
-    }
-
     setSubmittingKyc(true);
     try {
       const token = (await user?.getIdToken()) || undefined;
@@ -264,21 +252,17 @@ function ProfileContent() {
           token
         );
         setKyc(saved);
-      }
-
-      for (const [docType, staged] of Object.entries(stagedFiles)) {
-        setUploadProgress((prev) => ({ ...prev, [docType]: 35 }));
-        await apiClient.kyc.uploadDocument(
-          docType,
-          staged.file,
-          token,
-          docType === 'e_aadhaar' ? pdfPassword.trim() || undefined : undefined
-        );
-        setUploadProgress((prev) => ({ ...prev, [docType]: 100 }));
+        const missingDocs =
+          !(saved.aadhaar_front_uploaded || saved.e_aadhaar_uploaded) ||
+          !(saved.pan_card_uploaded || saved.e_pan_uploaded);
+        if (missingDocs) {
+          setKycMsg('Identity details saved. Please upload your Aadhaar and PAN documents below.');
+          setUploadModalOpen(true);
+          return;
+        }
       }
 
       await apiClient.kyc.evaluate(token);
-      setStagedFiles({});
       await loadAccountData();
       setKycMsg('Your identity documents have been submitted successfully and are awaiting verification.');
     } catch (err) {
