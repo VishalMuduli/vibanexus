@@ -55,5 +55,5 @@ class GISAssistantResponse(BaseModel):
     answer: str
     provider_used: str
     disclaimer: str = (
-        "Guidance is informational. Always verify official agency licences and CRS specifications before production use."
+        "Guidance is informational. Always verify resource licences and CRS specifications before production use."
     )

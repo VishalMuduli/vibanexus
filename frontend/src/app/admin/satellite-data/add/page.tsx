@@ -17,8 +17,8 @@ export default function AdminAddSatellitePage() {
   const [sensorName, setSensorName] = useState('');
   const [acquisitionDate, setAcquisitionDate] = useState('');
   const [resolution, setResolution] = useState('');
-  const [officialUrl, setOfficialUrl] = useState('https://bhuvan.nrsc.gov.in');
-  const [licence, setLicence] = useState('NRSC/ISRO Bhuvan Open Data Terms');
+  const [officialUrl, setOfficialUrl] = useState('https://vibanexus.vercel.app');
+  const [licence, setLicence] = useState('ViBa Nexus Private GIS Licence');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 

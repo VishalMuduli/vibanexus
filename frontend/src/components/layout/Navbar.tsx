@@ -7,12 +7,11 @@ import { Compass, Menu, X } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '/', label: 'Search All' },
-  { href: '/toposheets', label: 'Toposheets' },
+  { href: '/explore', label: 'Explore' },
   { href: '/gis-data', label: 'GIS Data' },
-  { href: '/documents', label: 'Gov Documents' },
   { href: '/satellite', label: 'Satellite Data' },
   { href: '/map-gallery', label: 'Map Gallery' },
-  { href: '/explorer', label: 'India GIS Explorer' },
+  { href: '/explorer', label: 'GIS Explorer' },
 ];
 
 export function Navbar() {
@@ -29,7 +28,7 @@ export function Navbar() {
           <div className="leading-tight">
             <span className="block text-base font-bold tracking-tight text-navy">ViBa Nexus</span>
             <span className="block text-[11px] font-medium text-slate-500">
-              Public Geospatial Discovery
+              Private GIS Resource Platform
             </span>
           </div>
         </Link>

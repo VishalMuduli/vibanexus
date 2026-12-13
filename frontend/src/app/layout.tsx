@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     template: '%s | ViBa Nexus',
   },
   description:
-    'Discover, explore and access topographic maps, GIS datasets, satellite data and spatial resources — all in one platform.',
+    'Private GIS resource discovery and download platform for KML/KMZ, Shapefiles, GeoJSON, GeoPackage, DEM, GeoTIFF, CAD/DXF, and spatial datasets.',
   alternates: {
     canonical: SITE_URL,
   },
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     siteName: 'ViBa Nexus',
     title: 'ViBa Nexus — Geospatial Resources. One Connected Platform.',
     description:
-      'Discover, explore and access topographic maps, GIS datasets, satellite data and spatial resources.',
+      'Private GIS resource discovery and download platform for spatial datasets, rasters, and vector layers.',
     url: SITE_URL,
     images: [{ url: '/viba-nexus-logo-uhd.png', alt: 'ViBa Nexus' }],
   },
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'ViBa Nexus — Geospatial Resources. One Connected Platform.',
     description:
-      'Discover, explore and access topographic maps, GIS datasets, satellite data and spatial resources.',
+      'Private GIS resource discovery and download platform for spatial datasets, rasters, and vector layers.',
     images: ['/viba-nexus-logo-uhd.png'],
   },
 };

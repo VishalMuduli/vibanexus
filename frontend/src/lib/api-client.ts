@@ -8,44 +8,26 @@ import type {
   AdminNotificationItem,
   AdminPendingTasks,
   AdminSystemStatus,
-  ApiConfigRecord,
   BoundaryHierarchyResponse,
   BoundaryImportResult,
   BoundaryRecord,
   BoundarySummary,
   CatalogueResource,
-  ConnectorDashboardStats,
   CoordinateLookupResponse,
-  DataGovInBulkImportResult,
-  DataGovInDashboardStats,
-  DataGovInDatasetRecord,
-  DataGovInPreviewResponse,
-  DataGovInVersionRecord,
-  DepartmentRecord,
   DownloadVerificationResult,
   FileUploadLogRecord,
   FileValidationReport,
   ForestEnvDashboardStats,
   ForestEnvDatasetRecord,
   ForestEnvVersionRecord,
-  GovSourceRecord,
   ResourceFileRecord,
   StorageSettingsConfig,
   StorageSummaryResponse,
   IndiaGisLayerCount,
-  MapServiceRecord,
-  SourceCategoryRecord,
-  SourceUrlRecord,
-  SourceVerificationRecord,
-  SourceVersionRecord,
-  SyncHistoryRecord,
-  WebsiteRecord,
   GISDatasetRecord,
   GISImportResult,
   GISInspectionResult,
-  GovernmentDocumentImportResult,
-  GovernmentDocumentRecord,
-  GovernmentSource,
+  ResourceSource,
   KycProfileRecord,
   MapExportRecord,
   PaymentTransactionRecord,
@@ -69,8 +51,6 @@ import type {
   ResourceVersionItem,
   SatelliteImportResult,
   SatelliteProductRecord,
-  ToposheetImportResult,
-  ToposheetRecord,
   VerificationStatus,
 } from '@/types';
 
@@ -276,7 +256,7 @@ export const apiClient = {
   listCategories: (activeOnly = true) =>
     request<ResourceCategoryItem[]>(`/categories?active_only=${activeOnly}`),
 
-  listSources: (_activeOnly = false): Promise<GovernmentSource[]> => Promise.resolve([]),
+  listSources: (_activeOnly = false): Promise<ResourceSource[]> => Promise.resolve([]),
 
   listResources: (params: ResourceQueryParams = {}) =>
     request<PaginatedResponse<CatalogueResource>>(`/resources${toQueryString(params)}`),
@@ -338,32 +318,6 @@ export const apiClient = {
       body: JSON.stringify({ query, limit }),
     }),
 
-  toposheets: {
-    list: (params: Record<string, string | number | undefined> = {}) => {
-      const sp = new URLSearchParams();
-      Object.entries(params).forEach(([k, v]) => {
-        if (v !== undefined && v !== '') sp.set(k, String(v));
-      });
-      const qs = sp.toString();
-      return request<PaginatedResponse<ToposheetRecord>>(`/toposheets${qs ? `?${qs}` : ''}`);
-    },
-    search: (params: Record<string, string | number | undefined> = {}) => {
-      const sp = new URLSearchParams();
-      Object.entries(params).forEach(([k, v]) => {
-        if (v !== undefined && v !== '') sp.set(k, String(v));
-      });
-      const qs = sp.toString();
-      return request<PaginatedResponse<ToposheetRecord>>(`/toposheets/search${qs ? `?${qs}` : ''}`);
-    },
-    get: (sheetId: string) => request<ToposheetRecord>(`/toposheets/${sheetId}`),
-    coverage: () =>
-      request<{
-        total_published_sheets: number;
-        sheets_with_footprints: number;
-        feature_collection: Record<string, unknown>;
-      }>('/toposheets/coverage'),
-  },
-
   gisData: {
     list: (params: Record<string, string | number | undefined> = {}) => {
       const sp = new URLSearchParams();
@@ -390,25 +344,6 @@ export const apiClient = {
         preview_geojson?: Record<string, unknown> | null;
         crs?: string | null;
       }>(`/gis-data/${resourceId}/preview`),
-  },
-
-  governmentDocuments: {
-    list: (params: Record<string, string | number | undefined> = {}) => {
-      const sp = new URLSearchParams();
-      Object.entries(params).forEach(([k, v]) => {
-        if (v !== undefined && v !== '') sp.set(k, String(v));
-      });
-      const qs = sp.toString();
-      return request<PaginatedResponse<GovernmentDocumentRecord>>(
-        `/government-documents${qs ? `?${qs}` : ''}`
-      );
-    },
-    get: (documentId: string) =>
-      request<GovernmentDocumentRecord>(`/government-documents/${documentId}`),
-    related: (documentId: string) =>
-      request<GovernmentDocumentRecord[]>(`/government-documents/${documentId}/related`),
-    categories: () =>
-      request<{ id: string; name: string }[]>('/government-documents/categories'),
   },
 
   satelliteData: {
@@ -582,7 +517,7 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }),
     createSource: (payload: Record<string, unknown>, token?: string) =>
-      request<GovernmentSource>('/admin/sources', {
+      request<ResourceSource>('/admin/sources', {
         method: 'POST',
         token,
         body: JSON.stringify(payload),
@@ -595,57 +530,6 @@ export const apiClient = {
         body: JSON.stringify({ role }),
       }),
     listAuditLogs: (token?: string) => request<RoleAuditLogItem[]>('/admin/audit-logs', { token }),
-    toposheets: {
-      list: (q?: string, token?: string) =>
-        request<PaginatedResponse<ToposheetRecord>>(
-          `/admin/toposheets${q ? `?q=${encodeURIComponent(q)}` : ''}`,
-          { token }
-        ),
-      get: (sheetId: string, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}`, { token }),
-      create: (payload: Record<string, unknown>, token?: string) =>
-        request<ToposheetRecord>('/admin/toposheets', {
-          method: 'POST',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      update: (sheetId: string, payload: Record<string, unknown>, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}`, {
-          method: 'PUT',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      verify: (sheetId: string, payload: { status: string; notes: string }, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/verify`, {
-          method: 'POST',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      checkAvailability: (sheetId: string, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/availability-check`, {
-          method: 'POST',
-          token,
-        }),
-      publish: (sheetId: string, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/publish`, {
-          method: 'POST',
-          token,
-        }),
-      unpublish: (sheetId: string, token?: string) =>
-        request<ToposheetRecord>(`/admin/toposheets/${sheetId}/unpublish`, {
-          method: 'POST',
-          token,
-        }),
-      importIndex: (file: File, dryRun = true, token?: string) => {
-        const fd = new FormData();
-        fd.append('file', file);
-        return request<ToposheetImportResult>(`/admin/toposheets/import?dry_run=${dryRun}`, {
-          method: 'POST',
-          token,
-          body: fd,
-        });
-      },
-    },
     gisData: {
       list: (q?: string, token?: string) =>
         request<PaginatedResponse<GISDatasetRecord>>(
@@ -687,61 +571,6 @@ export const apiClient = {
           token,
           body: fd,
         });
-      },
-    },
-    governmentDocuments: {
-      list: (q?: string, token?: string) =>
-        request<PaginatedResponse<GovernmentDocumentRecord>>(
-          `/admin/government-documents${q ? `?q=${encodeURIComponent(q)}` : ''}`,
-          { token }
-        ),
-      get: (id: string, token?: string) =>
-        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}`, { token }),
-      create: (payload: Record<string, unknown>, token?: string) =>
-        request<GovernmentDocumentRecord>('/admin/government-documents', {
-          method: 'POST',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      update: (id: string, payload: Record<string, unknown>, token?: string) =>
-        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}`, {
-          method: 'PUT',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      verify: (id: string, payload: { status: string; notes: string }, token?: string) =>
-        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/verify`, {
-          method: 'POST',
-          token,
-          body: JSON.stringify(payload),
-        }),
-      process: (id: string, token?: string) =>
-        request<{ ocr_status: string; text_extraction_status: string; message: string }>(
-          `/admin/government-documents/${id}/process`,
-          { method: 'POST', token }
-        ),
-      checkAvailability: (id: string, token?: string) =>
-        request<GovernmentDocumentRecord>(
-          `/admin/government-documents/${id}/availability-check`,
-          { method: 'POST', token }
-        ),
-      publish: (id: string, token?: string) =>
-        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/publish`, {
-          method: 'POST',
-          token,
-        }),
-      unpublish: (id: string, token?: string) =>
-        request<GovernmentDocumentRecord>(`/admin/government-documents/${id}/unpublish`, {
-          method: 'POST',
-          token,
-        }),
-      importMetadata: (file: File, dryRun = true, token?: string) => {
-        const fd = new FormData();
-        fd.append('file', file);
-        return request<GovernmentDocumentImportResult>(
-          `/admin/government-documents/import?dry_run=${dryRun}`,
-          { method: 'POST', token, body: fd }
-        );
       },
     },
     satelliteData: {
@@ -949,7 +778,7 @@ export const apiClient = {
     lookupCoordinates: (lat: number, lon: number) =>
       request<CoordinateLookupResponse>(`/india-gis/lookup?lat=${lat}&lon=${lon}`),
     listLayers: () => request<IndiaGisLayerCount[]>('/india-gis/layers'),
-    listSources: () => request<GovernmentSource[]>('/india-gis/sources'),
+    listSources: () => request<ResourceSource[]>('/india-gis/sources'),
     listAreaResources: (params: { state?: string; district?: string; q?: string; category?: string; page_size?: number }) => {
       const sp = new URLSearchParams();
       if (params.state) sp.set('state', params.state);
@@ -960,127 +789,6 @@ export const apiClient = {
       const qs = sp.toString();
       return request<{ items: CatalogueResource[]; meta: { total_items: number } }>(`/india-gis/resources${qs ? `?${qs}` : ''}`);
     },
-  },
-
-  governmentDirectory: {
-    listSources: (params: { q?: string; government_level?: string; state?: string; category?: string } = {}) => {
-      const sp = new URLSearchParams();
-      if (params.q) sp.set('q', params.q);
-      if (params.government_level) sp.set('government_level', params.government_level);
-      if (params.state) sp.set('state', params.state);
-      if (params.category) sp.set('category', params.category);
-      const qs = sp.toString();
-      return request<GovSourceRecord[]>(`/government-sources${qs ? `?${qs}` : ''}`);
-    },
-    getSource: (sourceId: string) => request<GovSourceRecord>(`/government-sources/${sourceId}`),
-    getSourceResources: (sourceId: string) => request<CatalogueResource[]>(`/government-sources/${sourceId}/resources`),
-    listDepartments: () => request<DepartmentRecord[]>('/government-departments'),
-    listWebsites: () => request<WebsiteRecord[]>('/government-websites'),
-    listMapServices: (sourceId?: string) =>
-      request<MapServiceRecord[]>(`/government-map-services${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`),
-    listApis: (sourceId?: string) =>
-      request<ApiConfigRecord[]>(`/government-apis${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`),
-  },
-
-  adminConnectors: {
-    getStats: (token?: string) => request<ConnectorDashboardStats>('/admin/government-connectors/stats', { token }),
-    listDepartments: (token?: string) => request<DepartmentRecord[]>('/admin/government-departments', { token }),
-    createDepartment: (payload: Record<string, unknown>, token?: string) =>
-      request<DepartmentRecord>('/admin/government-departments', { method: 'POST', token, body: JSON.stringify(payload) }),
-    updateDepartment: (id: string, payload: Record<string, unknown>, token?: string) =>
-      request<DepartmentRecord>(`/admin/government-departments/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
-    listWebsites: (token?: string) => request<WebsiteRecord[]>('/admin/government-websites', { token }),
-    createWebsite: (payload: Record<string, unknown>, token?: string) =>
-      request<WebsiteRecord>('/admin/government-websites', { method: 'POST', token, body: JSON.stringify(payload) }),
-    verifyWebsite: (id: string, token?: string) =>
-      request<WebsiteRecord>(`/admin/government-websites/${id}/verify`, { method: 'POST', token }),
-    listSources: (token?: string) => request<GovSourceRecord[]>('/admin/government-sources', { token }),
-    createSource: (payload: Record<string, unknown>, token?: string) =>
-      request<GovSourceRecord>('/admin/government-sources', { method: 'POST', token, body: JSON.stringify(payload) }),
-    verifySource: (id: string, token?: string) =>
-      request<GovSourceRecord>(`/admin/government-sources/${id}/verify`, { method: 'POST', token }),
-    publishSource: (id: string, token?: string) =>
-      request<GovSourceRecord>(`/admin/government-sources/${id}/publish`, { method: 'POST', token }),
-    listApis: (token?: string) => request<ApiConfigRecord[]>('/admin/government-api-configs', { token }),
-    createApi: (payload: Record<string, unknown>, token?: string) =>
-      request<ApiConfigRecord>('/admin/government-api-configs', { method: 'POST', token, body: JSON.stringify(payload) }),
-    updateApi: (id: string, payload: Record<string, unknown>, token?: string) =>
-      request<ApiConfigRecord>(`/admin/government-api-configs/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
-    syncApi: (id: string, token?: string) =>
-      request<SyncHistoryRecord>(`/admin/government-api-configs/${id}/sync`, { method: 'POST', token }),
-    listMapServices: (token?: string) => request<MapServiceRecord[]>('/admin/government-map-services', { token }),
-    createMapService: (payload: Record<string, unknown>, token?: string) =>
-      request<MapServiceRecord>('/admin/government-map-services', { method: 'POST', token, body: JSON.stringify(payload) }),
-    inspectMapService: (id: string, token?: string) =>
-      request<MapServiceRecord>(`/admin/government-map-services/${id}/inspect`, { method: 'POST', token }),
-    verifyMapService: (id: string, token?: string) =>
-      request<MapServiceRecord>(`/admin/government-map-services/${id}/verify`, { method: 'POST', token }),
-    createManualResource: (payload: Record<string, unknown>, token?: string) =>
-      request<CatalogueResource>('/admin/government-resources', { method: 'POST', token, body: JSON.stringify(payload) }),
-    uploadResourceFile: (resourceId: string, file: File, token?: string) => {
-      const fd = new FormData();
-      fd.append('file', file);
-      return request<CatalogueResource>(`/admin/government-resources/${resourceId}/upload`, {
-        method: 'POST',
-        token,
-        body: fd,
-      });
-    },
-    listSyncHistory: (token?: string) => request<SyncHistoryRecord[]>('/admin/source-sync-history', { token }),
-  },
-
-  dataGovIn: {
-    listDatasets: (params: { q?: string; category?: string; department?: string; state?: string; file_format?: string; publication_year?: string; page?: number; page_size?: number } = {}) => {
-      const sp = new URLSearchParams();
-      if (params.q) sp.set('q', params.q);
-      if (params.category) sp.set('category', params.category);
-      if (params.department) sp.set('department', params.department);
-      if (params.state) sp.set('state', params.state);
-      if (params.file_format) sp.set('file_format', params.file_format);
-      if (params.publication_year) sp.set('publication_year', params.publication_year);
-      if (params.page) sp.set('page', String(params.page));
-      if (params.page_size) sp.set('page_size', String(params.page_size));
-      const qs = sp.toString();
-      return request<PaginatedResponse<DataGovInDatasetRecord>>(`/data-gov-in/datasets${qs ? `?${qs}` : ''}`);
-    },
-    getDataset: (id: string) => request<DataGovInDatasetRecord>(`/data-gov-in/datasets/${id}`),
-    getPreview: (id: string) => request<DataGovInPreviewResponse>(`/data-gov-in/datasets/${id}/preview`),
-    getVersions: (id: string) => request<DataGovInVersionRecord[]>(`/data-gov-in/datasets/${id}/versions`),
-    listCategories: () => request<string[]>('/data-gov-in/categories'),
-    listDepartments: () => request<string[]>('/data-gov-in/departments'),
-  },
-
-  adminDataGovIn: {
-    getStats: (token?: string) => request<DataGovInDashboardStats>('/admin/data-gov-in/stats', { token }),
-    listDatasets: (params: { q?: string; category?: string; page?: number; page_size?: number } = {}, token?: string) => {
-      const sp = new URLSearchParams();
-      if (params.q) sp.set('q', params.q);
-      if (params.category) sp.set('category', params.category);
-      if (params.page) sp.set('page', String(params.page));
-      if (params.page_size) sp.set('page_size', String(params.page_size));
-      const qs = sp.toString();
-      return request<PaginatedResponse<DataGovInDatasetRecord>>(`/admin/data-gov-in/datasets${qs ? `?${qs}` : ''}`, { token });
-    },
-    getDataset: (id: string, token?: string) => request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}`, { token }),
-    createDataset: (payload: Record<string, unknown>, token?: string) =>
-      request<DataGovInDatasetRecord>('/admin/data-gov-in/datasets', { method: 'POST', token, body: JSON.stringify(payload) }),
-    updateDataset: (id: string, payload: Record<string, unknown>, token?: string) =>
-      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}`, { method: 'PUT', token, body: JSON.stringify(payload) }),
-    uploadFile: (id: string, file: File, token?: string) => {
-      const fd = new FormData();
-      fd.append('file', file);
-      return request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/upload`, { method: 'POST', token, body: fd });
-    },
-    verifyDataset: (id: string, notes = 'Verified by administrator.', token?: string) =>
-      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/verify?notes=${encodeURIComponent(notes)}`, { method: 'POST', token }),
-    publishDataset: (id: string, token?: string) =>
-      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/publish`, { method: 'POST', token }),
-    archiveDataset: (id: string, token?: string) =>
-      request<DataGovInDatasetRecord>(`/admin/data-gov-in/datasets/${id}/archive`, { method: 'POST', token }),
-    bulkImport: (payload: { filename: string; rows: Record<string, unknown>[]; dry_run: boolean; submit_for_verification?: boolean }, token?: string) =>
-      request<DataGovInBulkImportResult>('/admin/data-gov-in/bulk-import', { method: 'POST', token, body: JSON.stringify(payload) }),
-    listImportHistory: (token?: string) => request<DataGovInBulkImportResult[]>('/admin/data-gov-in/import-history', { token }),
-    listVersions: (id: string, token?: string) => request<DataGovInVersionRecord[]>(`/admin/data-gov-in/datasets/${id}/versions`, { token }),
   },
 
   forestEnvironment: {
@@ -1183,75 +891,6 @@ export const apiClient = {
       request<AdminActivityLogItem[]>(`/admin/activity-logs?limit=${limit}`, { token }),
     search: (q: string, token?: string) =>
       request<AdminGlobalSearchResponse>(`/admin/search?q=${encodeURIComponent(q)}`, { token }),
-  },
-
-  adminGovSources: {
-    getSource: (sourceId: string, token?: string) =>
-      request<GovSourceRecord>(`/admin/government-sources/${sourceId}`, { token }),
-    updateSource: (sourceId: string, payload: Record<string, unknown>, token?: string) =>
-      request<GovSourceRecord>(`/admin/government-sources/${sourceId}`, {
-        method: 'PUT',
-        token,
-        body: JSON.stringify(payload),
-      }),
-    patchStatus: (sourceId: string, payload: { status: string; reason?: string }, token?: string) =>
-      request<GovSourceRecord>(`/admin/government-sources/${sourceId}/status`, {
-        method: 'PATCH',
-        token,
-        body: JSON.stringify(payload),
-      }),
-    reviewSource: (
-      sourceId: string,
-      payload: { decision: string; evidence_notes: string; rejection_reason?: string },
-      token?: string
-    ) =>
-      request<GovSourceRecord>(`/admin/government-sources/${sourceId}/review`, {
-        method: 'POST',
-        token,
-        body: JSON.stringify(payload),
-      }),
-    requestReverification: (sourceId: string, notes = 'Re-verification requested.', token?: string) =>
-      request<GovSourceRecord>(
-        `/admin/government-sources/${sourceId}/request-reverification?notes=${encodeURIComponent(notes)}`,
-        { method: 'POST', token }
-      ),
-    listUrls: (sourceId: string, token?: string) =>
-      request<SourceUrlRecord[]>(`/admin/government-sources/${sourceId}/urls`, { token }),
-    addUrl: (sourceId: string, payload: Record<string, unknown>, token?: string) =>
-      request<SourceUrlRecord>(`/admin/government-sources/${sourceId}/urls`, {
-        method: 'POST',
-        token,
-        body: JSON.stringify(payload),
-      }),
-    deleteUrl: (sourceId: string, urlId: string, token?: string) =>
-      request<{ url_id: string; status: string }>(`/admin/government-sources/${sourceId}/urls/${urlId}`, {
-        method: 'DELETE',
-        token,
-      }),
-    listResources: (sourceId: string, token?: string) =>
-      request<CatalogueResource[]>(`/admin/government-sources/${sourceId}/resources`, { token }),
-    listVerifications: (sourceId?: string, token?: string) =>
-      request<SourceVerificationRecord[]>(
-        `/admin/government-sources/verification${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''}`,
-        { token }
-      ),
-    listCategories: (token?: string) => request<SourceCategoryRecord[]>('/admin/source-categories', { token }),
-    createCategory: (payload: { name: string; description?: string; is_active?: boolean }, token?: string) =>
-      request<SourceCategoryRecord>('/admin/source-categories', {
-        method: 'POST',
-        token,
-        body: JSON.stringify(payload),
-      }),
-    deleteCategory: (categoryId: string, token?: string) =>
-      request<{ category_id: string; status: string }>(`/admin/source-categories/${categoryId}`, {
-        method: 'DELETE',
-        token,
-      }),
-    listVersions: (sourceId?: string, token?: string) =>
-      request<SourceVersionRecord[]>(
-        `/admin/source-versions${sourceId ? `?target_id=${encodeURIComponent(sourceId)}` : ''}`,
-        { token }
-      ),
   },
 
   adminResourcesExt: {
@@ -1763,11 +1402,9 @@ export const apiClient = {
     },
     getSection: (
       section:
-        | 'government-sources'
         | 'users'
         | 'storage'
         | 'gis'
-        | 'toposheets'
         | 'satellite-data'
         | 'documents'
         | 'ai'
@@ -1957,6 +1594,45 @@ export const apiClient = {
       request('/admin/seo/redirects', { method: 'POST', token, body: JSON.stringify(payload) }),
     getValidation: (token?: string) => request<Record<string, unknown> | null>('/admin/seo/validation', { token }),
     runValidation: (token?: string) => request<Record<string, unknown>>('/admin/seo/validation/run', { method: 'POST', token }),
+  },
+  adminSecurity: {
+    getOverview: (token?: string) =>
+      request<Record<string, unknown>>('/admin/security/overview', { token }),
+    listEvents: (params: { severity?: string; event_type?: string; q?: string } = {}, token?: string) => {
+      const qs = new URLSearchParams();
+      if (params.severity) qs.set('severity', params.severity);
+      if (params.event_type) qs.set('event_type', params.event_type);
+      if (params.q) qs.set('q', params.q);
+      const qStr = qs.toString();
+      return request<Array<Record<string, unknown>>>(`/admin/security/events${qStr ? `?${qStr}` : ''}`, { token });
+    },
+    listAlerts: (params: { status?: string; severity?: string } = {}, token?: string) => {
+      const qs = new URLSearchParams();
+      if (params.status) qs.set('status', params.status);
+      if (params.severity) qs.set('severity', params.severity);
+      const qStr = qs.toString();
+      return request<Array<Record<string, unknown>>>(`/admin/security/alerts${qStr ? `?${qStr}` : ''}`, { token });
+    },
+    updateAlert: (alertId: string, payload: { status: string; resolution_notes?: string }, token?: string) =>
+      request<Record<string, unknown>>(`/admin/security/alerts/${alertId}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    getSettings: (token?: string) =>
+      request<Record<string, unknown>>('/admin/security/settings', { token }),
+    updateSettings: (payload: Record<string, unknown>, token?: string) =>
+      request<Record<string, unknown>>('/admin/security/settings', {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
+  adminPerformance: {
+    getOverview: (token?: string) =>
+      request<Record<string, unknown>>('/admin/performance/overview', { token }),
+    getComponent: (component: 'api' | 'database' | 'storage' | 'gis' | 'ai', token?: string) =>
+      request<Record<string, unknown>>(`/admin/performance/${component}`, { token }),
   },
 };
 

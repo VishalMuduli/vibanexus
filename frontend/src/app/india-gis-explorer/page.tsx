@@ -27,7 +27,7 @@ import type {
   CatalogueResource,
   CoordinateLookupResponse,
   GISInspectionResult,
-  GovernmentSource,
+  ResourceSource,
   IndiaGisLayerCount,
 } from '@/types';
 import { IndiaGisMap } from '@/components/map/IndiaGisMap';
@@ -65,7 +65,7 @@ export default function IndiaGisExplorerPage() {
   // Published states & hierarchy
   const [states, setStates] = useState<BoundarySummary[]>([]);
   const [layers, setLayers] = useState<IndiaGisLayerCount[]>([]);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [selectedBoundary, setSelectedBoundary] = useState<BoundaryRecord | null>(null);
   const [hierarchy, setHierarchy] = useState<BoundaryHierarchyResponse | null>(null);
 
@@ -636,7 +636,7 @@ export default function IndiaGisExplorerPage() {
               <p className="mt-3 text-xs text-ink-muted">
                 {selectedBoundary
                   ? `No verified catalogue datasets are currently tagged for ${selectedBoundary.name}.`
-                  : 'Select an administrative area to discover matching toposheets, shapefiles, satellite imagery, and government documents.'}
+                  : 'Select an administrative area to discover matching shapefiles, GeoJSON, satellite imagery, and spatial resources.'}
               </p>
             ) : (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -683,13 +683,13 @@ export default function IndiaGisExplorerPage() {
             </Card>
           )}
 
-          {/* Verified Government Boundary Sources */}
+          {/* Verified Boundary Sources */}
           <Card className="p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
-              <ShieldCheck className="h-4 w-4 text-teal" /> Registered Government Data Sources
+              <ShieldCheck className="h-4 w-4 text-teal" /> Registered Spatial Data Sources
             </h2>
             {sources.length === 0 ? (
-              <p className="mt-2 text-xs text-ink-muted">No active government sources registered.</p>
+              <p className="mt-2 text-xs text-ink-muted">No active external sources registered.</p>
             ) : (
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {sources.map((src) => (
@@ -702,7 +702,7 @@ export default function IndiaGisExplorerPage() {
                       rel="noreferrer"
                       className="mt-1.5 inline-flex items-center gap-1 text-teal hover:underline"
                     >
-                      Official Portal <ExternalLink className="h-3 w-3" />
+                      Source Portal <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
                 ))}

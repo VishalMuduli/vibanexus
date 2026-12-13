@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Download, ExternalLink, Eye, Layers, List, Map as MapIcon, Search } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { INDIA_STATE_LIST } from '@/lib/india-geography';
-import type { GovernmentSource, MapGalleryRecord, PaginationMeta } from '@/types';
+import type { MapGalleryRecord, PaginationMeta, ResourceSource } from '@/types';
 import { IndiaGisMap } from '@/components/map/IndiaGisMap';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Card } from '@/components/ui/Card';
@@ -37,7 +37,7 @@ export function MapGalleryClient() {
 
   const [maps, setMaps] = useState<MapGalleryRecord[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

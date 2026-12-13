@@ -1,12 +1,11 @@
-<<<<<<< HEAD
 # ViBa Nexus
 
-Centralized public GIS, mapping, and government geospatial resource discovery platform.
+Private GIS Resource Discovery and Download Platform.
 
 ## Project Structure
 
 - `frontend/` — Next.js (App Router), React, TypeScript, Tailwind CSS, Leaflet, Firebase Web SDK
-- `backend/` — Python FastAPI, Pydantic v2, Firebase Admin SDK, GIS Engine, Provider-Independent AI Engine, Government Connectors
+- `backend/` — Python FastAPI, Pydantic v2, Firebase Admin SDK, GIS Engine, Provider-Independent AI Engine
 - `shared/` — Shared TypeScript domain & API contract definitions
 - `firebase/` — Firestore security rules, composite indexes, Storage rules, and Emulator config
 - `infrastructure/` — Dockerfiles for cloud-based deployment (Cloud Run, Render, Fly.io, etc.)

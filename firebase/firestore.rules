@@ -46,9 +46,9 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // B. resources: public read only for verified/published records; admin-only writes
+    // B. resources: public read only for published AND verified records; admin-only writes
     match /resources/{resourceId} {
-      allow read: if resource.data.verification_status == 'verified' || isAdmin();
+      allow read: if (resource.data.resource_status == 'published' && resource.data.verification_status == 'verified') || isAdmin();
       allow write: if isAdmin();
     }
 
@@ -105,12 +105,57 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
-    // Verification & analytics logs: admin-only
+    // Verification, analytics, SEO, security & performance logs: admin-only
     match /verification_logs/{logId} {
       allow read, write: if isAdmin();
     }
     match /analytics/{docId} {
       allow read, write: if isAdmin();
+    }
+    match /uploaded_files/{fileId} {
+      allow read, write: if isAdmin();
+    }
+    match /resource_seo/{resourceId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /seo_redirects/{redirectId} {
+      allow read, write: if isAdmin();
+    }
+    match /seo_settings/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /security_events/{eventId} {
+      allow read, write: if isAdmin();
+    }
+    match /security_alerts/{alertId} {
+      allow read, write: if isAdmin();
+    }
+    match /security_settings/{docId} {
+      allow read: if isAdmin();
+      allow write: if isSuperAdmin();
+    }
+    match /performance_metrics/{metricId} {
+      allow read, write: if isAdmin();
+    }
+    match /system_health_logs/{logId} {
+      allow read, write: if isAdmin();
+    }
+    match /kyc_profiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /kyc_documents/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /subscriptions/{subId} {
+      allow read: if (isAuthenticated() && resource.data.user_id == request.auth.uid) || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Deny all other collections by default
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

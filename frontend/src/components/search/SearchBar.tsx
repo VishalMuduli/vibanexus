@@ -21,7 +21,7 @@ export function SearchBar({
   value,
   onChange,
   onSubmit,
-  placeholder = 'Search toposheets, GIS data, districts, villages, maps and government documents...',
+  placeholder = 'Search KML/KMZ, Shapefiles, GeoJSON, GeoPackage, DEM, GeoTIFF, CAD/DXF, and maps...',
   showSuggestions = true,
   aiEnabled = false,
   onToggleAi,

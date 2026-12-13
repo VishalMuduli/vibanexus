@@ -4,11 +4,21 @@
  */
 
 export type ResourceCategory =
-  | 'toposheet'
+  | 'kml_kmz'
+  | 'shapefiles'
+  | 'geojson'
+  | 'geopackage'
+  | 'dem'
+  | 'geotiff_raster'
+  | 'pdf_maps'
+  | 'image_maps'
+  | 'cad_dxf'
+  | 'coordinate_data'
+  | 'gis_reference'
   | 'gis_data'
-  | 'government_document'
   | 'satellite_data'
-  | 'map_gallery';
+  | 'map_gallery'
+  | 'other';
 
 export type ResourceFormat =
   | 'KML'
@@ -21,6 +31,8 @@ export type ResourceFormat =
   | 'DEM'
   | 'PDF'
   | 'CSV'
+  | 'DXF'
+  | 'CAD'
   | 'OTHER';
 
 export type DownloadOrigin = 'official_hosted' | 'external_official' | 'archived_mirror';
@@ -34,7 +46,7 @@ export interface SpatialBounds {
   maxLat: number;
 }
 
-export interface GovernmentSource {
+export interface ResourceSource {
   id: string;
   name: string;
   shortCode: string;

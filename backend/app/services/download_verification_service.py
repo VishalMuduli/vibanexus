@@ -315,7 +315,7 @@ class DownloadVerificationService:
             if not settings.downloads_enabled:
                 reason = "Downloads are temporarily disabled by administrator settings."
             elif not source_verified:
-                reason = "Associated government source is inactive or unverified."
+                reason = "Associated resource source is inactive or unverified."
             elif check.availability_status != AvailabilityCheckStatus.AVAILABLE:
                 reason = f"File status: {check.availability_status.value.replace('_', ' ')}."
 
@@ -815,7 +815,7 @@ class DownloadVerificationService:
             download_method=DownloadMethod.EXTERNAL_VERIFIED_LINK,
             download_url=ext_url,
             expires_at=None,
-            message="Official external government download link verified.",
+            message="External download link verified.",
         )
 
     def mark_stream_completed(self, download_id: str, bytes_sent: int) -> None:

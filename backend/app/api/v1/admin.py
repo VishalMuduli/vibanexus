@@ -96,7 +96,7 @@ async def verify_resource_manual(
     payload: ManualVerificationRequest,
     actor: Dict[str, Any] = Depends(require_admin),
 ):
-    """Manual verification fallback for government portals requiring browser sessions."""
+    """Manual verification fallback for resources requiring manual review."""
     return catalogue_service.manual_verify(
         resource_id=resource_id,
         status=VerificationStatus(payload.status),
@@ -163,7 +163,6 @@ async def get_dashboard_summary():
     users = firebase_service.list_documents("users")
     resources = firebase_service.list_documents("resources")
     sources = firebase_service.list_documents("sources")
-    gov_sources = firebase_service.list_documents("government_sources")
     downloads = firebase_service.list_documents("resource_downloads")
     updates = firebase_service.list_documents("resource_updates")
     ai_cfg = firebase_service.get_document("ai_settings", "active") or {}
@@ -174,9 +173,8 @@ async def get_dashboard_summary():
             "active": sum(1 for u in users if u.get("account_status", "active") == "active"),
         },
         "sources": {
-            "total": len(sources) + len(gov_sources),
-            "active": sum(1 for s in sources if s.get("is_active", True))
-            + sum(1 for s in gov_sources if s.get("is_published") and s.get("is_verified")),
+            "total": len(sources),
+            "active": sum(1 for s in sources if s.get("is_active", True)),
         },
         "resources": {
             "total": len(resources),
@@ -202,9 +200,7 @@ async def get_dashboard_summary():
             "model": ai_cfg.get("model", "not-configured"),
         },
         "gis_modules": {
-            "toposheets": len(firebase_service.list_documents("toposheets")),
             "gis_datasets": len(firebase_service.list_documents("gis_datasets")),
-            "government_documents": len(firebase_service.list_documents("government_documents")),
             "satellite_products": len(firebase_service.list_documents("satellite_products")),
             "map_gallery": len(firebase_service.list_documents("map_gallery")),
             "administrative_boundaries": len(firebase_service.list_documents("administrative_boundaries")),
@@ -229,19 +225,7 @@ async def get_pending_tasks():
         for r in resources
         if r.get("resource_status") in (ResourceStatus.DRAFT.value, ResourceStatus.PENDING_VERIFICATION.value)
     ][:20]
-    gov_sources = firebase_service.list_documents("government_sources")
-    pending_sources = [
-        {
-            "id": s.get("source_id"),
-            "title": s.get("source_name"),
-            "department": s.get("department_name"),
-            "status": s.get("status"),
-            "href": "/admin/government-connectors/sources",
-        }
-        for s in gov_sources
-        if not s.get("is_verified")
-    ][:20]
-    return {"pending_resources": pending_res, "pending_sources": pending_sources}
+    return {"pending_resources": pending_res, "pending_sources": []}
 
 
 @router.get("/dashboard/notifications")
@@ -345,14 +329,9 @@ async def admin_global_search(
     q: str = Query(..., min_length=1),
     actor: Dict[str, Any] = Depends(require_admin),
 ):
-    """Search across resources, government sources, and users (for super_admin)."""
+    """Search across resources and users (for super_admin)."""
     term = q.strip().lower()
     resources, _ = catalogue_service.list_resources(q=q, public_only=False, page_size=15)
-    sources = [
-        s
-        for s in firebase_service.list_documents("government_sources")
-        if term in str(s.get("source_name", "")).lower() or term in str(s.get("department_name", "")).lower()
-    ][:10]
     users = []
     if actor.get("role") == "super_admin" or actor.get("super_admin"):
         users = [
@@ -362,7 +341,7 @@ async def admin_global_search(
         ][:10]
     return {
         "resources": [{"id": r.id, "title": r.title, "category": r.category, "status": r.resource_status} for r in resources],
-        "sources": [{"id": s.get("source_id"), "name": s.get("source_name"), "department": s.get("department_name")} for s in sources],
+        "sources": [],
         "users": users,
     }
 

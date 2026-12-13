@@ -53,7 +53,7 @@ export default function AdminFileUploadPage() {
   const [pubState, setPubState] = useState('');
   const [pubDistrict, setPubDistrict] = useState('');
   const [pubYear, setPubYear] = useState(String(new Date().getFullYear()));
-  const [pubLicence, setPubLicence] = useState('Government Open Data / Official Terms');
+  const [pubLicence, setPubLicence] = useState('ViBa Nexus Private GIS Licence');
   const [publishing, setPublishing] = useState(false);
   const [publishedResourceId, setPublishedResourceId] = useState<string | null>(null);
 
@@ -447,14 +447,23 @@ export default function AdminFileUploadPage() {
                 onChange={(e) => setPubCategory(e.target.value)}
                 className="w-full rounded-md border border-surface-border px-3 py-2"
               >
+                <option value="kml_kmz">KML / KMZ Files</option>
+                <option value="shapefiles">Shapefiles</option>
+                <option value="geojson">GeoJSON</option>
+                <option value="geopackage">GeoPackage</option>
+                <option value="dem">DEM Data</option>
+                <option value="geotiff_raster">GeoTIFF / Raster Data</option>
+                <option value="pdf_maps">PDF Maps</option>
+                <option value="image_maps">PNG / JPG Maps</option>
+                <option value="cad_dxf">CAD / DXF Files</option>
+                <option value="coordinate_data">Coordinate Data</option>
+                <option value="gis_reference">GIS Reference Files</option>
                 <option value="gis_data">GIS Data</option>
-                <option value="toposheet">Toposheets</option>
-                <option value="government_document">Government Documents</option>
                 <option value="satellite_data">Satellite Data</option>
-                <option value="dem">Digital Elevation Models</option>
                 <option value="administrative_boundaries">Administrative Boundaries</option>
                 <option value="forest_land_use">Forest &amp; Land Use</option>
                 <option value="water_resources">Water Resources</option>
+                <option value="other">Other Spatial Data</option>
               </select>
             </div>
             <div>

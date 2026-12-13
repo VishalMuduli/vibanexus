@@ -4,13 +4,13 @@ import React from 'react';
 import { Clock, Search } from 'lucide-react';
 
 export const DEFAULT_SEARCH_SUGGESTIONS = [
-  'Odisha Toposheet',
-  'Sundargarh District Boundary',
-  'India Administrative Boundary',
-  'Forest Cover Data',
+  'KML Vector Layer',
+  'Shapefile Dataset',
+  'GeoJSON Boundaries',
+  'GeoPackage Spatial DB',
   'Digital Elevation Model',
-  'Village Boundary SHP',
-  'Satellite Imagery',
+  'GeoTIFF Orthophoto',
+  'CAD DXF Survey Plan',
 ];
 
 interface SearchSuggestionsProps {

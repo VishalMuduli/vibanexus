@@ -103,11 +103,6 @@ async def analytics_gis():
     return analytics_service.get_gis_analytics()
 
 
-@admin_router.get("/toposheets")
-async def analytics_toposheets():
-    return analytics_service.get_toposheet_analytics()
-
-
 @admin_router.get("/satellite-data")
 async def analytics_satellite():
     return analytics_service.get_satellite_analytics()

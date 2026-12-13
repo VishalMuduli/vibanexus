@@ -432,7 +432,7 @@ class ForestEnvironmentService:
             storage_path,
             size_str,
             user_id,
-            f"Uploaded official file: {filename}",
+            f"Uploaded resource file: {filename}",
             "pending",
         )
         return self.get_dataset(resource_id, public_only=False)

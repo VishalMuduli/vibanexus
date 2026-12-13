@@ -33,9 +33,7 @@ const ADMIN_ITEMS = [
   { href: '/admin/forest-environment', label: 'Forest & Env', icon: Layers, superOnly: false },
   { href: '/admin/resources', label: 'Resource Catalogue', icon: Database, superOnly: false },
   { href: '/admin/resource-updates', label: 'Resource Updates', icon: Layers, superOnly: false },
-  { href: '/admin/toposheets', label: 'Toposheets', icon: Layers, superOnly: false },
   { href: '/admin/gis-data', label: 'GIS Data', icon: Layers, superOnly: false },
-  { href: '/admin/government-documents', label: 'Gov Documents', icon: FolderTree, superOnly: false },
   { href: '/admin/satellite-data', label: 'Satellite Data', icon: Layers, superOnly: false },
   { href: '/admin/map-gallery', label: 'Map Gallery', icon: Layers, superOnly: false },
   { href: '/admin/map-preview-settings', label: 'Map Preview', icon: Settings, superOnly: false },
@@ -52,7 +50,8 @@ const ADMIN_ITEMS = [
   { href: '/admin/roles', label: 'Role Management', icon: KeyRound, superOnly: true },
   { href: '/admin/ai-settings', label: 'AI Settings', icon: Cpu, superOnly: true },
   { href: '/admin/system-settings', label: 'System Settings', icon: Settings, superOnly: true },
-  { href: '/admin/security', label: 'Security & Audit', icon: Lock, superOnly: true },
+  { href: '/admin/performance', label: 'Performance', icon: BarChart3, superOnly: false },
+  { href: '/admin/security', label: 'Security & Audit', icon: Lock, superOnly: false },
   { href: '/admin/activity-logs', label: 'Activity Logs', icon: BarChart3, superOnly: false },
   { href: '/admin/profile', label: 'Admin Profile', icon: Users, superOnly: false },
 ];
@@ -96,7 +95,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </nav>
           <div className="border-t border-surface-border p-4 text-xs text-ink-muted">
             <Link href="/" className="font-medium text-teal-dark hover:underline">
-              &larr; Return to Public Portal
+              &larr; Return to Platform
             </Link>
           </div>
         </aside>

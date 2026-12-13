@@ -137,7 +137,7 @@ export default function AddBoundaryPage() {
                 type="text"
                 value={sourceName}
                 onChange={(e) => setSourceName(e.target.value)}
-                placeholder="e.g. Survey of India"
+                placeholder="e.g. ViBa Nexus"
                 className="w-full rounded-md border border-surface-border px-3 py-2"
               />
             </div>

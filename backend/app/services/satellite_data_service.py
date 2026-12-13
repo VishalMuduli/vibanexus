@@ -429,7 +429,7 @@ class SatelliteDataService:
                     district=row.get("district") or None,
                     footprint_geojson=row.get("footprint_geojson"),
                     official_source_url=orig_url,
-                    source_agency=row.get("source_agency") or "ISRO Bhuvan",
+                    source_agency=row.get("source_agency") or "ViBa Nexus",
                     licence=row.get("licence") or "Licence information not verified.",
                 )
                 seen_titles.add(title.lower())

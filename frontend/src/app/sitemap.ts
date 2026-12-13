@@ -9,11 +9,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes = [
     '',
     '/explore',
-    '/toposheets',
     '/gis-data',
     '/satellite-data',
     '/map-gallery',
-    '/india-gis-explorer',
     '/categories',
     '/formats',
     '/about',

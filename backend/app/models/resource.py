@@ -4,13 +4,21 @@ from pydantic import BaseModel, Field, HttpUrl
 
 
 class ResourceCategory(str, Enum):
-    TOPOSHEET = "toposheet"
+    KML_KMZ = "kml_kmz"
+    SHAPEFILES = "shapefiles"
+    GEOJSON = "geojson"
+    GEOPACKAGE = "geopackage"
+    DEM = "dem"
+    GEOTIFF_RASTER = "geotiff_raster"
+    PDF_MAPS = "pdf_maps"
+    IMAGE_MAPS = "image_maps"
+    CAD_DXF = "cad_dxf"
+    COORDINATE_DATA = "coordinate_data"
+    GIS_REFERENCE = "gis_reference"
     GIS_DATA = "gis_data"
-    GOVERNMENT_DOCUMENT = "government_document"
     SATELLITE_DATA = "satellite_data"
     MAP_GALLERY = "map_gallery"
     MAP_SERVICES = "map_services"
-    DEM = "dem"
     ADMINISTRATIVE_BOUNDARIES = "administrative_boundaries"
     ENVIRONMENTAL_DATA = "environmental_data"
     INFRASTRUCTURE_DATA = "infrastructure_data"
@@ -42,6 +50,8 @@ class ResourceFormat(str, Enum):
     WMTS = "WMTS"
     WFS = "WFS"
     XYZ_TILES = "XYZ_TILES"
+    DXF = "DXF"
+    CAD = "CAD"
     OTHER = "OTHER"
 
 

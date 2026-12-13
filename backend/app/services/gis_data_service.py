@@ -432,7 +432,7 @@ class GISDataService:
                     crs=row.get("crs") or None,
                     epsg_code=row.get("epsg_code") or None,
                     original_url=orig_url,
-                    source_agency=row.get("source_agency") or "Government of India",
+                    source_agency=row.get("source_agency") or "ViBa Nexus",
                     licence=row.get("licence") or "Licence information not verified.",
                     preview_geojson=row.get("preview_geojson"),
                 )

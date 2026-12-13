@@ -27,7 +27,7 @@ async def inspect_gis_file(file: UploadFile = File(...)):
 
 @router.post("/wms/capabilities", response_model=List[WMSLayerSummary])
 async def inspect_wms_capabilities(payload: WMSCapabilitiesRequest):
-    """Fetch and parse OGC WMS/WMTS GetCapabilities layers from a government map server."""
+    """Fetch and parse OGC WMS/WMTS GetCapabilities layers from an external map server."""
     try:
         return await gis_processor.fetch_wms_capabilities(
             service_url=payload.service_url,

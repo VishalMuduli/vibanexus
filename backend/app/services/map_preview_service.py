@@ -184,7 +184,7 @@ class MapPreviewService:
             preview_status="unavailable",
             message=(
                 f"No browser-renderable geometry or raster tiles are currently cached for this {fmt} resource. "
-                "Use the official download or source URL to access the original file."
+                "Use the authorized download or source URL to access the file."
             ),
             updated_at=_now_iso(),
         )

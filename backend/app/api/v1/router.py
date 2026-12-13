@@ -10,7 +10,6 @@ from app.api.v1 import (
     forest_environment,
     gis,
     gis_data,
-    government_documents,
     health,
     india_gis,
     map_preview,
@@ -20,9 +19,9 @@ from app.api.v1 import (
     resources,
     satellite_data,
     search,
+    security_perf,
     seo,
     subscriptions,
-    toposheets,
     users,
 )
 
@@ -32,12 +31,8 @@ api_router.include_router(categories.router)
 api_router.include_router(resources.router)
 api_router.include_router(resource_updates.public_router)
 api_router.include_router(resource_updates.admin_router)
-api_router.include_router(toposheets.public_router)
-api_router.include_router(toposheets.admin_router)
 api_router.include_router(gis_data.public_router)
 api_router.include_router(gis_data.admin_router)
-api_router.include_router(government_documents.public_router)
-api_router.include_router(government_documents.admin_router)
 api_router.include_router(satellite_data.public_router)
 api_router.include_router(satellite_data.admin_router)
 api_router.include_router(maps.public_router)
@@ -63,3 +58,5 @@ api_router.include_router(users.router)
 api_router.include_router(gis.router)
 api_router.include_router(ai.router)
 api_router.include_router(admin.router)
+api_router.include_router(security_perf.perf_router)
+api_router.include_router(security_perf.sec_router)

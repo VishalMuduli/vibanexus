@@ -33,7 +33,7 @@ async def request_download(
     request: Request,
     user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
 ):
-    """Validate resource, government source, storage availability, and access permissions before issuing download."""
+    """Validate resource, storage availability, and access permissions before issuing download."""
     client_ip = request.client.host if request.client else "anonymous"
     base_url = str(request.base_url).rstrip("/")
     return download_verification_service.request_download(

@@ -1,12 +1,20 @@
 
 export type ResourceCategory =
-  | 'toposheet'
+  | 'kml_kmz'
+  | 'shapefiles'
+  | 'geojson'
+  | 'geopackage'
+  | 'dem'
+  | 'geotiff_raster'
+  | 'pdf_maps'
+  | 'image_maps'
+  | 'cad_dxf'
+  | 'coordinate_data'
+  | 'gis_reference'
   | 'gis_data'
-  | 'government_document'
   | 'satellite_data'
   | 'map_gallery'
   | 'map_services'
-  | 'dem'
   | 'administrative_boundaries'
   | 'environmental_data'
   | 'infrastructure_data'
@@ -37,6 +45,8 @@ export type ResourceFormat =
   | 'WMTS'
   | 'WFS'
   | 'XYZ_TILES'
+  | 'DXF'
+  | 'CAD'
   | 'OTHER';
 
 export type DownloadOrigin =
@@ -71,7 +81,7 @@ export interface SpatialBounds {
   max_lat: number;
 }
 
-export interface GovernmentSource {
+export interface ResourceSource {
   id: string;
   name: string;
   short_code: string;
@@ -197,56 +207,6 @@ export interface GISInspectionResult {
   warnings: string[];
 }
 
-export interface ToposheetRecord {
-  sheet_id: string;
-  resource_id: string;
-  sheet_number: string;
-  sheet_name?: string | null;
-  map_series?: string | null;
-  map_series_id?: string | null;
-  scale?: string | null;
-  edition?: string | null;
-  publication_year?: string | null;
-  revision_year?: string | null;
-  organization: string;
-  language?: string | null;
-  country: string;
-  state?: string | null;
-  district?: string | null;
-  subdivision?: string | null;
-  geographic_coverage?: string | null;
-  bounding_box?: number[] | null;
-  footprint_geojson?: Record<string, unknown> | null;
-  crs?: string | null;
-  epsg_code?: string | null;
-  available_formats: string[];
-  file_size?: string | null;
-  checksum_sha256?: string | null;
-  source_id: string;
-  official_source_url: string;
-  authorized_download_url?: string | null;
-  licence: string;
-  attribution: string;
-  access_type: string;
-  access_restrictions?: string | null;
-  availability_status: string;
-  verification_status: string;
-  resource_status: string;
-  last_checked?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ToposheetImportResult {
-  dry_run: boolean;
-  total_rows: number;
-  valid_count: number;
-  imported_count: number;
-  rejected_count: number;
-  errors: { row_number: number; sheet_number?: string | null; reason: string }[];
-  preview_sheets: Record<string, unknown>[];
-}
-
 export interface GISDatasetRecord {
   resource_id: string;
   title: string;
@@ -284,61 +244,6 @@ export interface GISDatasetRecord {
 }
 
 export interface GISImportResult {
-  dry_run: boolean;
-  total_rows: number;
-  valid_count: number;
-  imported_count: number;
-  rejected_count: number;
-  errors: { row_number: number; title?: string | null; reason: string }[];
-  preview_items: Record<string, unknown>[];
-}
-
-export interface GovernmentDocumentRecord {
-  document_id: string;
-  title: string;
-  description: string;
-  document_category: string;
-  document_type: string;
-  document_number?: string | null;
-  subject?: string | null;
-  keywords: string[];
-  language: string;
-  government_level: string;
-  ministry?: string | null;
-  department?: string | null;
-  organization?: string | null;
-  issuing_authority?: string | null;
-  state?: string | null;
-  district?: string | null;
-  publication_date?: string | null;
-  effective_date?: string | null;
-  document_year?: string | null;
-  edition?: string | null;
-  version: string;
-  file_format: string;
-  file_size?: string | null;
-  page_count?: number | null;
-  source_id: string;
-  source_agency: string;
-  original_url: string;
-  authorized_download_url?: string | null;
-  licence: string;
-  access_type: string;
-  access_restrictions?: string | null;
-  preview_available: boolean;
-  download_available: boolean;
-  related_document_ids: string[];
-  superseded_by?: string | null;
-  verification_status: string;
-  resource_status: string;
-  availability_status: string;
-  ocr_status: string;
-  text_extraction_status: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface GovernmentDocumentImportResult {
   dry_run: boolean;
   total_rows: number;
   valid_count: number;
@@ -583,256 +488,6 @@ export interface IndiaGisLayerCount {
   level: string;
   total_records: number;
   geometry_records: number;
-}
-
-export type GovernmentLevel = 'central' | 'state' | 'district' | 'local';
-export type ConnectorStatus =
-  | 'draft'
-  | 'pending_verification'
-  | 'verified'
-  | 'rejected'
-  | 'unavailable'
-  | 'restricted'
-  | 'outdated'
-  | 'archived';
-
-export interface DepartmentRecord {
-  department_id: string;
-  name: string;
-  parent_ministry?: string | null;
-  government_level: GovernmentLevel;
-  country: string;
-  state?: string | null;
-  description?: string | null;
-  official_website?: string | null;
-  contact_info?: string | null;
-  logo_url?: string | null;
-  admin_notes?: string | null;
-  is_active: boolean;
-  status: ConnectorStatus;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WebsiteRecord {
-  website_id: string;
-  title: string;
-  department_id?: string | null;
-  department_name: string;
-  official_url: string;
-  category: string;
-  government_level: GovernmentLevel;
-  state_or_coverage?: string | null;
-  description?: string | null;
-  contact_details?: string | null;
-  language: string;
-  access_restrictions?: string | null;
-  admin_remarks?: string | null;
-  status: ConnectorStatus;
-  verification_status: string;
-  is_verified: boolean;
-  is_published: boolean;
-  last_verified_at?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface GovSourceRecord {
-  source_id: string;
-  source_name: string;
-  department_id?: string | null;
-  department_name: string;
-  government_level: GovernmentLevel;
-  state?: string | null;
-  official_website: string;
-  source_url: string;
-  download_url?: string | null;
-  api_endpoint?: string | null;
-  wms_endpoint?: string | null;
-  wmts_endpoint?: string | null;
-  wfs_endpoint?: string | null;
-  description?: string | null;
-  category: string;
-  geographic_coverage: string;
-  available_resource_types: string[];
-  available_formats: string[];
-  access_method: string;
-  authentication_required: boolean;
-  licence?: string | null;
-  usage_restrictions?: string | null;
-  attribution?: string | null;
-  update_frequency?: string | null;
-  admin_notes?: string | null;
-  status: ConnectorStatus;
-  verification_status: string;
-  is_verified: boolean;
-  is_published: boolean;
-  last_verified_at?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ApiConfigRecord {
-  api_id: string;
-  api_name: string;
-  source_id?: string | null;
-  department_name: string;
-  documentation_url: string;
-  base_url: string;
-  endpoint_path: string;
-  http_method: string;
-  auth_method: string;
-  has_secret: boolean;
-  response_format: string;
-  rate_limit_notes?: string | null;
-  licence?: string | null;
-  enabled: boolean;
-  approved_for_execution: boolean;
-  approved_for_public_display: boolean;
-  status: ConnectorStatus;
-  last_synced_at?: string | null;
-  admin_notes?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface MapServiceRecord {
-  service_id: string;
-  service_name: string;
-  source_id?: string | null;
-  department_name: string;
-  official_source_url: string;
-  service_endpoint: string;
-  service_type: string;
-  service_version?: string | null;
-  layer_identifier: string;
-  layer_title?: string | null;
-  available_crs: string[];
-  default_crs: string;
-  attribution?: string | null;
-  licence?: string | null;
-  authentication_required: boolean;
-  access_restrictions?: string | null;
-  description?: string | null;
-  status: ConnectorStatus;
-  is_verified: boolean;
-  is_published: boolean;
-  capabilities_summary?: Record<string, unknown> | null;
-  last_checked_at?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface SyncHistoryRecord {
-  sync_id: string;
-  target_type: string;
-  target_id: string;
-  source_endpoint?: string | null;
-  status: string;
-  records_received: number;
-  records_accepted: number;
-  records_rejected: number;
-  error_details?: string | null;
-  triggered_by: string;
-  started_at: string;
-  completed_at: string;
-}
-
-export interface ConnectorDashboardStats {
-  total_departments: number;
-  total_websites: number;
-  total_sources: number;
-  total_api_configs: number;
-  total_map_services: number;
-  total_manual_resources: number;
-  pending_verification_count: number;
-  published_resources_count: number;
-  unavailable_or_outdated_count: number;
-  recent_sync_count: number;
-}
-
-export interface DataGovInDatasetRecord {
-  dataset_id: string;
-  resource_id: string;
-  title: string;
-  slug?: string | null;
-  description: string;
-  dataset_category: string;
-  subcategory?: string | null;
-  publishing_department: string;
-  ministry_or_organization?: string | null;
-  dataset_identifier?: string | null;
-  official_dataset_url: string;
-  official_download_url?: string | null;
-  hosted_download_url?: string | null;
-  storage_path?: string | null;
-  original_filename?: string | null;
-  file_format: string;
-  file_size?: string | null;
-  state?: string | null;
-  district?: string | null;
-  geographic_coverage?: string | null;
-  crs?: string | null;
-  is_gis_compatible: boolean;
-  licence: string;
-  attribution?: string | null;
-  original_publication_date?: string | null;
-  original_update_date?: string | null;
-  registration_date: string;
-  resource_status: string;
-  verification_status: string;
-  preview_available: boolean;
-  download_available: boolean;
-  version?: string | null;
-  verification_notes?: string | null;
-}
-
-export interface DataGovInVersionRecord {
-  version_id: string;
-  dataset_id: string;
-  version_label: string;
-  original_filename?: string | null;
-  storage_path?: string | null;
-  file_size?: string | null;
-  uploaded_by: string;
-  upload_date: string;
-  update_description: string;
-  verification_status: string;
-}
-
-export interface DataGovInBulkImportResult {
-  import_id: string;
-  filename: string;
-  dry_run: boolean;
-  total_rows: number;
-  valid_count: number;
-  imported_count: number;
-  rejected_count: number;
-  errors: string[];
-  preview_rows: Record<string, unknown>[];
-  created_dataset_ids: string[];
-  created_at: string;
-}
-
-export interface DataGovInDashboardStats {
-  total_datasets: number;
-  published_datasets: number;
-  pending_verification: number;
-  draft_datasets: number;
-  rejected_datasets: number;
-  outdated_datasets: number;
-  unavailable_datasets: number;
-  total_uploaded_files: number;
-}
-
-export interface DataGovInPreviewResponse {
-  dataset_id: string;
-  format: string;
-  preview_available: boolean;
-  columns: string[];
-  rows: Record<string, unknown>[];
-  json_preview?: unknown;
-  message: string;
 }
 
 export type EnvironmentCategory =

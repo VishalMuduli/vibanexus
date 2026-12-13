@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Calendar, Download, ExternalLink, Eye, List, Map as MapIcon, Satellite, Search } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { INDIA_STATE_LIST } from '@/lib/india-geography';
-import type { GovernmentSource, PaginationMeta, SatelliteProductRecord } from '@/types';
+import type { PaginationMeta, ResourceSource, SatelliteProductRecord } from '@/types';
 import { IndiaGisMap } from '@/components/map/IndiaGisMap';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Card } from '@/components/ui/Card';
@@ -39,7 +39,7 @@ export function SatelliteLibraryClient() {
 
   const [products, setProducts] = useState<SatelliteProductRecord[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,7 +88,7 @@ export function SatelliteLibraryClient() {
         <div>
           <h1>Satellite Data Library</h1>
           <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
-            Discover verified satellite imagery, remote sensing products, DEMs, and ISRO Bhuvan
+            Discover verified satellite imagery, remote sensing products, DEMs, and Earth observation
             Earth observation resources across India.
           </p>
         </div>
@@ -227,7 +227,7 @@ export function SatelliteLibraryClient() {
       ) : products.length === 0 ? (
         <EmptyState
           title="No verified satellite products are currently available"
-          description="ViBa Nexus never fabricates satellite scenes or imagery footprints. Products will appear here once verified sources (such as ISRO Bhuvan) are connected or authorized metadata is imported."
+          description="ViBa Nexus displays only verified, authorized satellite products. Datasets will appear here once imagery products are imported and published."
         />
       ) : (
         <div className="space-y-6">

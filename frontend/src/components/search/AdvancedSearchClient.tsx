@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { INDIA_STATES_DISTRICTS, INDIA_STATE_LIST } from '@/lib/india-geography';
 import type {
   CatalogueResource,
-  GovernmentSource,
+  ResourceSource,
   PaginationMeta,
   ResourceCategory,
   ResourceFormat,
@@ -23,9 +23,18 @@ import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 
 const SEARCH_CATEGORIES: { value: ResourceCategory; label: string }[] = [
-  { value: 'toposheet', label: 'Toposheets' },
+  { value: 'kml_kmz', label: 'KML / KMZ Files' },
+  { value: 'shapefiles', label: 'Shapefiles' },
+  { value: 'geojson', label: 'GeoJSON' },
+  { value: 'geopackage', label: 'GeoPackage' },
+  { value: 'dem', label: 'DEM Data' },
+  { value: 'geotiff_raster', label: 'GeoTIFF / Raster Data' },
+  { value: 'pdf_maps', label: 'PDF Maps' },
+  { value: 'image_maps', label: 'PNG / JPG Maps' },
+  { value: 'cad_dxf', label: 'CAD / DXF Files' },
+  { value: 'coordinate_data', label: 'Coordinate Data' },
+  { value: 'gis_reference', label: 'GIS Reference Files' },
   { value: 'gis_data', label: 'GIS Data' },
-  { value: 'government_document', label: 'Government Documents' },
   { value: 'satellite_data', label: 'Satellite Data' },
   { value: 'map_services', label: 'Map Services' },
   { value: 'dem', label: 'Digital Elevation Models' },
@@ -62,7 +71,7 @@ export function AdvancedSearchClient() {
   );
   const [cursor, setCursor] = useState<string | undefined>(undefined);
 
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [results, setResults] = useState<CatalogueResource[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -190,7 +199,7 @@ export function AdvancedSearchClient() {
       <div className="mb-6">
         <h1>Search Geospatial Resources</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Search across India&apos;s verified government GIS datasets, topographic sheets, satellite products, and documents.
+          Search across verified private GIS datasets, vector layers, satellite products, and cartographic maps.
         </p>
       </div>
 
@@ -302,7 +311,7 @@ export function AdvancedSearchClient() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-ink-muted">Government Source</label>
+              <label className="block text-xs font-medium text-ink-muted">Publisher / Source</label>
               <select
                 value={sourceId}
                 onChange={(e) => { setSourceId(e.target.value); setCursor(undefined); syncUrl({ source: e.target.value }); }}
@@ -390,7 +399,7 @@ export function AdvancedSearchClient() {
               <h2 className="text-lg font-semibold text-navy">No matching resources found</h2>
               <p className="mx-auto mt-2 max-w-lg text-sm text-ink-muted">
                 ViBa Nexus never displays fabricated results. Try broadening your geographic filters,
-                switching file formats, or visiting the registered official government portals directly.
+                switching file formats, or browsing our private GIS resource categories.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <button

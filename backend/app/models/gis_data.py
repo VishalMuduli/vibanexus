@@ -62,7 +62,7 @@ class GISDatasetBase(BaseModel):
     shapefile_components: List[str] = Field(default_factory=list)
 
     source_id: str = "src-datagovin"
-    source_agency: str = "Data.gov.in (OGD India)"
+    source_agency: str = "ViBa Nexus"
     department: Optional[str] = None
     official_website: Optional[HttpUrl] = None
     original_url: HttpUrl

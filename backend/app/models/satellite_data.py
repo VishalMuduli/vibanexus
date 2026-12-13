@@ -56,13 +56,13 @@ class SatelliteProductBase(BaseModel):
     file_size: Optional[str] = None
     processing_method: Optional[str] = None
 
-    source_id: str = "src-bhuvan"
-    source_agency: str = "ISRO Bhuvan"
+    source_id: str = "src-viba"
+    source_agency: str = "ViBa Nexus"
     official_source_url: HttpUrl
     authorized_download_url: Optional[HttpUrl] = None
     service_endpoint: Optional[HttpUrl] = None
     licence: str = "Licence information not verified."
-    attribution: str = "NRSC / ISRO Bhuvan"
+    attribution: str = "ViBa Nexus"
     access_type: SatelliteAccessType = SatelliteAccessType.OFFICIAL_EXTERNAL
     access_restrictions: Optional[str] = None
     preview_available: bool = False

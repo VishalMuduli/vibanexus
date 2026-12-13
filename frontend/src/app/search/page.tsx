@@ -6,7 +6,7 @@ import { LoadingScreen } from '@/components/ui/LoadingScreen';
 export const metadata: Metadata = {
   title: 'Search Resources | ViBa Nexus',
   description:
-    'Advanced geospatial search across India’s public GIS datasets, toposheets, satellite imagery, and official government documents.',
+    'Advanced geospatial search across private GIS datasets, vector layers, satellite imagery, and cartographic resources.',
 };
 
 export default function SearchPage() {

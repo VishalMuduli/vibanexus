@@ -99,16 +99,16 @@ class SearchService:
                         suggestions.append(field)
 
         common_terms = [
-            "Odisha Toposheet",
-            "Sundargarh District Boundary",
-            "India Administrative Boundary",
-            "Forest Cover Data",
-            "Digital Elevation Model",
-            "Village Boundary SHP",
-            "Satellite Imagery",
-            "Survey of India",
-            "ISRO Bhuvan",
-            "India-WRIS",
+            "KML Vector Layer",
+            "Shapefile Dataset",
+            "GeoJSON Boundaries",
+            "GeoPackage Spatial DB",
+            "DEM Elevation Raster",
+            "GeoTIFF Orthophoto",
+            "PDF Cartographic Map",
+            "CAD DXF Survey Plan",
+            "Coordinate Waypoints",
+            "GIS Reference Guide",
         ]
         for term in common_terms:
             if needle in term.lower() and term not in suggestions:

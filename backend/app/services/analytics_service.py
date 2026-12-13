@@ -518,7 +518,7 @@ class AnalyticsService:
         }
 
     def get_source_analytics(self) -> Dict[str, Any]:
-        sources = firebase_service.list_documents("government_sources")
+        sources = firebase_service.list_documents("sources")
         resources = firebase_service.list_documents("resources")
         files = firebase_service.list_documents("resource_files")
         dl_reqs = firebase_service.list_documents("download_requests")
@@ -608,7 +608,7 @@ class AnalyticsService:
         }
 
     # ------------------------------------------------------------------
-    # Domain Analytics: GIS, Toposheets, Satellite, Documents, AI, Updates, Activity
+    # Domain Analytics: GIS, Satellite, Documents, AI, Updates, Activity
     # ------------------------------------------------------------------
     def get_gis_analytics(self) -> Dict[str, Any]:
         resources = firebase_service.list_documents("resources")
@@ -627,17 +627,6 @@ class AnalyticsService:
             "missing_gis_metadata": len(resources) - with_crs,
         }
 
-    def get_toposheet_analytics(self) -> Dict[str, Any]:
-        sheets = firebase_service.list_documents("toposheets")
-        return {
-            "total_toposheets": len(sheets),
-            "published_toposheets": sum(1 for s in sheets if s.get("publication_status") == "published"),
-            "verified_toposheets": sum(1 for s in sheets if s.get("verification_status") == "verified"),
-            "by_scale": dict(Counter(s.get("scale") or "Unspecified" for s in sheets)),
-            "by_state": dict(Counter(s.get("state") or "Unspecified" for s in sheets)),
-            "by_series": dict(Counter(s.get("map_series") or "Unspecified" for s in sheets)),
-        }
-
     def get_satellite_analytics(self) -> Dict[str, Any]:
         items = firebase_service.list_documents("satellite_products")
         res_sat = [r for r in firebase_service.list_documents("resources") if r.get("category") == "satellite_data"]
@@ -651,14 +640,16 @@ class AnalyticsService:
         }
 
     def get_document_analytics(self) -> Dict[str, Any]:
-        docs = firebase_service.list_documents("government_documents")
-        res_docs = [r for r in firebase_service.list_documents("resources") if r.get("category") == "government_document"]
-        combined = docs + res_docs
+        res_docs = [
+            r
+            for r in firebase_service.list_documents("resources")
+            if r.get("category") in ("pdf_maps", "gis_reference")
+        ]
         return {
-            "total_documents": len(combined),
-            "published_documents": sum(1 for d in combined if d.get("publication_status") == "published" or d.get("resource_status") == "published"),
-            "by_department": dict(Counter(d.get("department") or d.get("source_agency") or "Unspecified" for d in combined)),
-            "by_format": dict(Counter(d.get("file_format") or "PDF" for d in combined)),
+            "total_documents": len(res_docs),
+            "published_documents": sum(1 for d in res_docs if d.get("resource_status") == "published"),
+            "by_department": dict(Counter(d.get("source_agency") or "ViBa Nexus" for d in res_docs)),
+            "by_format": dict(Counter(d.get("file_format") or "PDF" for d in res_docs)),
         }
 
     def get_ai_analytics(self) -> Dict[str, Any]:
@@ -724,7 +715,7 @@ class AnalyticsService:
                 [r.get("download_id"), r.get("resource_title"), r.get("resource_id"), r.get("file_name"), r.get("file_format"), r.get("status"), r.get("requested_at"), r.get("failure_reason")]
                 for r in dl["records"]
             ]
-        elif rt == "government_sources":
+        elif rt == "sources":
             src = self.get_source_analytics()
             headers = ["Source ID", "Name", "Department", "Active", "Total Resources", "Published", "Available Files", "Confirmed Downloads"]
             rows = [

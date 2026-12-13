@@ -10,9 +10,8 @@ import { Dropdown } from '@/components/ui/Dropdown';
 
 const DATA_LIBRARIES_DROPDOWN = [
   { label: 'Explore All Resources', href: '/explore' },
-  { label: 'Toposheet Library', href: '/toposheets' },
+  { label: 'Resource Categories', href: '/categories' },
   { label: 'GIS Data Library', href: '/gis-data' },
-  { label: 'Government Documents', href: '/government-documents' },
   { label: 'Satellite Data', href: '/satellite-data' },
   { label: 'Map Gallery', href: '/map-gallery' },
 ];
@@ -137,7 +136,7 @@ export function Header() {
               autoFocus
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
-              placeholder="Search toposheets, districts, GIS data, satellite imagery..."
+              placeholder="Search KML/KMZ, Shapefiles, GeoJSON, DEM, GeoTIFF..."
               aria-label="Global search"
               className="flex-1 rounded-md border border-surface-border bg-white px-3 py-2 text-sm text-ink focus:border-teal focus:outline-none"
             />
@@ -161,9 +160,9 @@ export function Header() {
             {[
               { href: '/', label: 'Home' },
               { href: '/explore', label: 'Explore Resources' },
-              { href: '/toposheets', label: 'Toposheets' },
+              { href: '/categories', label: 'Categories' },
               { href: '/gis-data', label: 'GIS Data' },
-              { href: '/government-documents', label: 'Government Documents' },
+              { href: '/formats', label: 'Formats' },
               { href: '/satellite-data', label: 'Satellite Data' },
               { href: '/map-gallery', label: 'Map Gallery' },
               { href: '/india-gis-explorer', label: 'India GIS Explorer' },

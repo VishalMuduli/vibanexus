@@ -69,8 +69,8 @@ class MapBase(BaseModel):
     layout_configuration: Optional[MapLayoutConfig] = None
     preview_geojson: Optional[Dict[str, Any]] = None
 
-    source_id: str = "src-soi"
-    source_agency: str = "Survey of India"
+    source_id: str = "src-viba"
+    source_agency: str = "ViBa Nexus"
     official_source_url: HttpUrl
     authorized_download_url: Optional[HttpUrl] = None
     available_formats: List[str] = Field(default_factory=list)
@@ -78,7 +78,7 @@ class MapBase(BaseModel):
     publication_date: Optional[str] = None
 
     licence: str = "Licence information not verified."
-    attribution: str = "ViBa Nexus / Official Agency"
+    attribution: str = "ViBa Nexus"
     access_type: MapAccessType = MapAccessType.OFFICIAL_EXTERNAL
     access_restrictions: Optional[str] = None
     preview_available: bool = False

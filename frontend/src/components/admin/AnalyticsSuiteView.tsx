@@ -24,7 +24,6 @@ export type AnalyticsTab =
   | 'sources'
   | 'storage'
   | 'gis'
-  | 'toposheets'
   | 'satellite-data'
   | 'documents'
   | 'ai'
@@ -40,7 +39,6 @@ const NAV_TABS: Array<{ id: AnalyticsTab; label: string; href: string }> = [
   { id: 'users', label: 'Users', href: '/admin/analytics/users' },
   { id: 'storage', label: 'Storage', href: '/admin/analytics/storage' },
   { id: 'gis', label: 'GIS', href: '/admin/analytics/gis' },
-  { id: 'toposheets', label: 'Toposheets', href: '/admin/analytics/toposheets' },
   { id: 'satellite-data', label: 'Satellite', href: '/admin/analytics/satellite-data' },
   { id: 'documents', label: 'Documents', href: '/admin/analytics/documents' },
   { id: 'ai', label: 'AI Usage', href: '/admin/analytics/ai' },
@@ -99,8 +97,7 @@ export function AnalyticsSuiteView({ activeTab = 'overview' }: { activeTab?: Ana
       } else if (activeTab === 'settings') {
         setSettings(await apiClient.analyticsSuite.getSettings(token));
       } else {
-        const apiKey = activeTab === 'sources' ? 'government-sources' : activeTab;
-        setSectionData(await apiClient.analyticsSuite.getSection(apiKey, token));
+        setSectionData(await apiClient.analyticsSuite.getSection(activeTab as Exclude<AnalyticsTab, 'overview' | 'resources' | 'downloads' | 'sources' | 'reports' | 'settings'>, token));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load analytics.');

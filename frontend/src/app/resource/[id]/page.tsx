@@ -177,7 +177,7 @@ export default function ResourceDetailPage() {
           ) : null}
           {resource.map_sheet_number || resource.map_scale ? (
             <div>
-              <dt className="text-xs font-medium uppercase text-ink-muted">Toposheet Metadata</dt>
+              <dt className="text-xs font-medium uppercase text-ink-muted">Map Sheet Metadata</dt>
               <dd className="mt-1 text-ink">
                 {[resource.map_sheet_number, resource.map_scale].filter(Boolean).join(' • ')}
               </dd>

@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/explore', '/toposheets', '/gis-data', '/satellite-data', '/map-gallery', '/categories', '/formats', '/resource/', '/about'],
+        allow: ['/', '/explore', '/gis-data', '/satellite-data', '/map-gallery', '/categories', '/formats', '/resource/', '/about'],
         disallow: ['/admin', '/api', '/profile', '/account-settings', '/kyc', '/dashboard', '/login', '/register'],
       },
     ],

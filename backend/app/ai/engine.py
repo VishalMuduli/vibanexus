@@ -14,15 +14,23 @@ from app.models.resource import ResourceCategory, ResourceFormat
 from app.services.search_service import search_service
 
 CATEGORY_KEYWORDS = {
-    ResourceCategory.TOPOSHEET: ["toposheet", "topographic", "topo", "1:50000", "1:25000", "osm", "open series map", "soi"],
-    ResourceCategory.SATELLITE_DATA: ["satellite", "cartosat", "resourcesat", "landsat", "sentinel", "imagery"],
+    ResourceCategory.KML_KMZ: ["kml", "kmz", "placemark", "keyhole"],
+    ResourceCategory.SHAPEFILES: ["shapefile", "shp", "shx", "dbf", "prj"],
+    ResourceCategory.GEOJSON: ["geojson", "featurecollection"],
+    ResourceCategory.GEOPACKAGE: ["geopackage", "gpkg"],
+    ResourceCategory.GEOTIFF_RASTER: ["geotiff", "tiff", "tif", "raster"],
+    ResourceCategory.PDF_MAPS: ["pdf map", "printable map", "cartographic pdf"],
+    ResourceCategory.IMAGE_MAPS: ["png map", "jpg map", "jpeg map", "map image"],
+    ResourceCategory.CAD_DXF: ["cad", "dxf", "dwg", "engineering drawing"],
+    ResourceCategory.COORDINATE_DATA: ["coordinate", "waypoint", "csv", "xlsx", "lat", "lon"],
+    ResourceCategory.GIS_REFERENCE: ["reference", "projection", "crs", "epsg", "style", "manual", "guide"],
+    ResourceCategory.SATELLITE_DATA: ["satellite", "imagery", "earth observation", "landsat", "sentinel"],
     ResourceCategory.DEM: ["dem", "digital elevation", "elevation", "srtm", "terrain"],
     ResourceCategory.ADMINISTRATIVE_BOUNDARIES: ["boundary", "boundaries", "district boundary", "village boundary", "state boundary"],
-    ResourceCategory.FOREST_LAND_USE: ["forest", "lulc", "land use", "land cover", "isfr"],
-    ResourceCategory.WATER_RESOURCES: ["river", "watershed", "water", "wris", "basin"],
-    ResourceCategory.GOVERNMENT_DOCUMENT: ["report", "policy", "gazette", "pdf", "manual", "guideline", "circular"],
+    ResourceCategory.FOREST_LAND_USE: ["forest", "lulc", "land use", "land cover"],
+    ResourceCategory.WATER_RESOURCES: ["river", "watershed", "water", "basin"],
     ResourceCategory.MAP_GALLERY: ["atlas", "wall map", "thematic map", "gallery", "poster"],
-    ResourceCategory.GIS_DATA: ["shapefile", "geojson", "kml", "kmz", "wms", "wmts", "vector", "gis"],
+    ResourceCategory.GIS_DATA: ["vector", "gis", "wms", "wmts", "spatial"],
 }
 
 FORMAT_KEYWORDS = {
@@ -34,6 +42,7 @@ FORMAT_KEYWORDS = {
     ResourceFormat.WMTS: ["wmts"],
     ResourceFormat.GEOTIFF: ["geotiff", "tiff", "tif"],
     ResourceFormat.DEM: ["dem"],
+    ResourceFormat.DXF: ["dxf", "cad"],
     ResourceFormat.PDF: ["pdf"],
     ResourceFormat.CSV: ["csv"],
 }
@@ -89,7 +98,7 @@ class AIEngine:
             inferred_categories=inferred_categories,
             inferred_formats=inferred_formats,
             inferred_region=region,
-            intent_summary=f"Searching public geospatial catalogue for: {', '.join(tokens[:6]) or query}",
+            intent_summary=f"Searching private GIS resource catalogue for: {', '.join(tokens[:6]) or query}",
         )
 
     async def execute_ai_search(self, payload: AISearchRequest) -> AISearchResponse:

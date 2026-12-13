@@ -3,24 +3,32 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiClient, ApiClientError } from '@/lib/api-client';
-import type { CatalogueResource, GovernmentSource, ResourceCategory, ResourceFormat } from '@/types';
+import type { CatalogueResource, ResourceCategory, ResourceFormat, ResourceSource } from '@/types';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 
 const CATEGORIES: { value: ResourceCategory; label: string }[] = [
-  { value: 'toposheet', label: 'Toposheets' },
+  { value: 'kml_kmz', label: 'KML / KMZ Files' },
+  { value: 'shapefiles', label: 'Shapefiles' },
+  { value: 'geojson', label: 'GeoJSON' },
+  { value: 'geopackage', label: 'GeoPackage' },
+  { value: 'dem', label: 'DEM Data' },
+  { value: 'geotiff_raster', label: 'GeoTIFF / Raster Data' },
+  { value: 'pdf_maps', label: 'PDF Maps' },
+  { value: 'image_maps', label: 'PNG / JPG Maps' },
+  { value: 'cad_dxf', label: 'CAD / DXF Files' },
+  { value: 'coordinate_data', label: 'Coordinate Data' },
+  { value: 'gis_reference', label: 'GIS Reference Files' },
   { value: 'gis_data', label: 'GIS Data' },
-  { value: 'government_document', label: 'Government Documents' },
   { value: 'satellite_data', label: 'Satellite Data' },
   { value: 'map_gallery', label: 'Map Gallery' },
   { value: 'map_services', label: 'Map Services (WMS/WMTS)' },
-  { value: 'dem', label: 'Digital Elevation Models' },
   { value: 'administrative_boundaries', label: 'Administrative Boundaries' },
   { value: 'environmental_data', label: 'Environmental Data' },
   { value: 'infrastructure_data', label: 'Infrastructure Data' },
   { value: 'water_resources', label: 'Water Resources' },
   { value: 'forest_land_use', label: 'Forest and Land Use Data' },
-  { value: 'other', label: 'Other Government Resources' },
+  { value: 'other', label: 'Other Spatial Data' },
 ];
 
 const FORMATS: ResourceFormat[] = [
@@ -32,8 +40,14 @@ const FORMATS: ResourceFormat[] = [
   'GEOTIFF',
   'TIFF',
   'DEM',
+  'DXF',
+  'CAD',
   'PDF',
+  'PNG',
+  'JPEG',
   'CSV',
+  'XLSX',
+  'DOCX',
   'WMS',
   'WMTS',
   'WFS',
@@ -48,7 +62,7 @@ interface ResourceFormProps {
 
 export function ResourceForm({ initialData, mode }: ResourceFormProps) {
   const router = useRouter();
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
 
   // 1. Basic Information
   const [title, setTitle] = useState(initialData?.title || '');
@@ -63,12 +77,12 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
   const [district, setDistrict] = useState(initialData?.district || '');
   const [geographicCoverage, setGeographicCoverage] = useState(initialData?.geographic_coverage || 'India');
 
-  // 3. Government Source
-  const [sourceId, setSourceId] = useState(initialData?.source_id || 'src-soi');
-  const [sourceAgency, setSourceAgency] = useState(initialData?.source_agency || 'Survey of India');
+  // 3. Resource Source & Publisher
+  const [sourceId, setSourceId] = useState(initialData?.source_id || 'src-viba');
+  const [sourceAgency, setSourceAgency] = useState(initialData?.source_agency || 'ViBa Nexus');
   const [originalUrl, setOriginalUrl] = useState(initialData?.original_url || '');
   const [downloadUrl, setDownloadUrl] = useState(initialData?.download_url || '');
-  const [downloadOrigin, setDownloadOrigin] = useState(initialData?.download_origin || 'external_official');
+  const [downloadOrigin, setDownloadOrigin] = useState(initialData?.download_origin || 'official_hosted');
 
   // 4. File Information
   const [fileFormat, setFileFormat] = useState<ResourceFormat>(initialData?.file_format || 'GEOJSON');
@@ -101,7 +115,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
     apiClient.listSources(true).then(setSources).catch(() => setSources([]));
   }, []);
 
-  const isDocumentOnly = category === 'government_document' && fileFormat === 'PDF';
+  const isDocumentOnly = (category === 'gis_reference' || category === 'pdf_maps') && fileFormat === 'PDF';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,9 +258,9 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
         </div>
       </Card>
 
-      {/* 3. Government Source */}
+      {/* 3. Resource Source */}
       <Card className="p-6">
-        <h2 className="text-base font-semibold text-navy">3. Government Source</h2>
+        <h2 className="text-base font-semibold text-navy">3. Resource Source &amp; Publisher</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <select
             value={sourceId}
@@ -259,7 +273,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
             className="rounded-md border border-surface-border bg-white px-3 py-2 text-sm"
           >
             {sources.length === 0 ? (
-              <option value="src-soi">Survey of India</option>
+              <option value="src-viba">ViBa Nexus</option>
             ) : (
               sources.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
@@ -270,7 +284,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
             required
             value={sourceAgency}
             onChange={(e) => setSourceAgency(e.target.value)}
-            placeholder="Source Agency Name *"
+            placeholder="Publisher / Source Name *"
             className="rounded-md border border-surface-border px-3 py-2 text-sm"
           />
           <input
@@ -278,7 +292,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
             type="url"
             value={originalUrl}
             onChange={(e) => setOriginalUrl(e.target.value)}
-            placeholder="Original Official Resource URL *"
+            placeholder="Resource Reference URL *"
             className="rounded-md border border-surface-border px-3 py-2 text-sm sm:col-span-2"
           />
           <input
@@ -361,7 +375,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
             <input
               value={mapSheetNumber}
               onChange={(e) => setMapSheetNumber(e.target.value)}
-              placeholder="Survey Sheet Number (if toposheet)"
+              placeholder="Map Sheet Number (if applicable)"
               className="rounded-md border border-surface-border px-3 py-2 text-sm"
             />
             <input
@@ -425,7 +439,7 @@ export function ResourceForm({ initialData, mode }: ResourceFormProps) {
               checked={attributionRequired}
               onChange={(e) => setAttributionRequired(e.target.checked)}
             />
-            Attribution to originating government agency required
+            Attribution to ViBa Nexus / publisher required
           </label>
         </div>
       </Card>

@@ -138,7 +138,7 @@ export default function AdminMapLayoutComposerPage() {
               <span>{layout.page_size} • {layout.orientation}</span>
               {layout.show_scale_bar ? <span className="font-mono">0 ─── 10 ─── 20 km</span> : null}
               {layout.show_legend ? <span>Legend Included</span> : null}
-              {layout.show_attribution ? <span>Attribution: Official Government Source</span> : null}
+              {layout.show_attribution ? <span>Attribution: ViBa Nexus</span> : null}
             </div>
           </div>
         </Card>

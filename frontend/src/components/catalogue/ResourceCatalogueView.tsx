@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type {
   CatalogueResource,
-  GovernmentSource,
+  ResourceSource,
   PaginationMeta,
   ResourceCategory,
   ResourceFormat,
@@ -61,7 +61,7 @@ export function ResourceCatalogueView({
 
   const [resources, setResources] = useState<CatalogueResource[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

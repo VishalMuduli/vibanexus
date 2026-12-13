@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Download, ExternalLink, Eye, List, Map as MapIcon, Search } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { INDIA_STATES_DISTRICTS, INDIA_STATE_LIST } from '@/lib/india-geography';
-import type { GISDatasetRecord, GovernmentSource, PaginationMeta } from '@/types';
+import type { GISDatasetRecord, PaginationMeta, ResourceSource } from '@/types';
 import { IndiaGisMap } from '@/components/map/IndiaGisMap';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Card } from '@/components/ui/Card';
@@ -56,7 +56,7 @@ export function GisDataLibraryClient() {
 
   const [datasets, setDatasets] = useState<GISDatasetRecord[]>([]);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [sources, setSources] = useState<GovernmentSource[]>([]);
+  const [sources, setSources] = useState<ResourceSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,7 +119,7 @@ export function GisDataLibraryClient() {
           <h1>GIS Data Library</h1>
           <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
             Discover verified vector, raster, DEM, and OGC geospatial datasets from official
-            government portals — with full CRS, format, and licence transparency.
+            private spatial collections — with full CRS, format, and licence transparency.
           </p>
         </div>
         <button
@@ -262,7 +262,7 @@ export function GisDataLibraryClient() {
       ) : datasets.length === 0 ? (
         <EmptyState
           title="No verified GIS datasets are currently available in this category"
-          description="ViBa Nexus strictly displays only verified, authorized datasets. Records will appear here once verified government sources are connected or authorized datasets are published."
+          description="ViBa Nexus strictly displays only verified, authorized datasets. Records will appear here once private GIS datasets are uploaded and published."
         />
       ) : (
         <div className="space-y-6">

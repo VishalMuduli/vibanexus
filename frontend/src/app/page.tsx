@@ -27,39 +27,39 @@ import { IndiaGisMap } from '@/components/map/IndiaGisMap';
 
 const CATEGORY_CARDS = [
   {
-    href: '/toposheets',
-    title: 'Toposheet Library',
-    description: 'Open Series Maps (OSM) and topographic reference sheets across India.',
+    href: '/categories/kml-kmz',
+    title: 'KML / KMZ Files',
+    description: 'Keyhole Markup Language vector overlays, placemarks, and spatial packages.',
     icon: Map,
   },
   {
-    href: '/gis-data',
-    title: 'GIS Data Library',
-    description: 'Vector boundaries, watersheds, and OGC services (SHP, GeoJSON, KML, WMS).',
+    href: '/categories/shapefiles',
+    title: 'Shapefiles',
+    description: 'ESRI Shapefile vector datasets (.shp, .shx, .dbf, .prj) for GIS workflows.',
     icon: Database,
   },
   {
-    href: '/documents',
-    title: 'Government Documents',
-    description: 'Official geospatial reports, forest assessments, and policy publications.',
+    href: '/categories/geojson',
+    title: 'GeoJSON & GeoPackage',
+    description: 'Web-ready GeoJSON feature collections and OGC GeoPackage (.gpkg) databases.',
     icon: FileText,
   },
   {
     href: '/satellite',
-    title: 'Satellite Data',
-    description: 'Earth observation imagery, Digital Elevation Models (DEM), and GeoTIFFs.',
+    title: 'DEM & GeoTIFF Rasters',
+    description: 'Digital Elevation Models (DEM), GeoTIFF imagery, and spatial raster layers.',
     icon: Satellite,
   },
   {
     href: '/map-gallery',
-    title: 'Map Gallery',
-    description: 'Thematic atlases, cartographic posters, and regional reference maps.',
+    title: 'PDF & Image Maps',
+    description: 'High-resolution PDF maps, PNG/JPG cartographic exports, and CAD/DXF files.',
     icon: Layers,
   },
   {
     href: '/explorer',
-    title: 'India GIS Explorer',
-    description: 'Interactive Leaflet map to inspect GeoJSON, KML/KMZ, and WMS layers.',
+    title: 'GIS Map Explorer',
+    description: 'Interactive Leaflet map to inspect GeoJSON, KML/KMZ, and WMS spatial layers.',
     icon: Globe2,
   },
 ];
@@ -67,17 +67,17 @@ const CATEGORY_CARDS = [
 const WHY_VIBA_FEATURES = [
   {
     title: 'Centralized Resource Discovery',
-    description: 'Search across national and state geospatial catalogues from one unified portal.',
+    description: 'Search across curated private GIS datasets and spatial packages from one unified platform.',
     icon: Compass,
   },
   {
-    title: 'Multiple Government Data Sources',
-    description: 'Connected to Survey of India, ISRO Bhuvan, Bharat Maps, Data.gov.in, FSI, and India-WRIS.',
+    title: 'Multi-Format Spatial Library',
+    description: 'Access KML/KMZ, Shapefiles, GeoJSON, GeoPackage, DEM, GeoTIFF, CAD/DXF, and coordinate data.',
     icon: Database,
   },
   {
-    title: 'GIS Format Support',
-    description: 'Native inspection and metadata extraction for KML, KMZ, SHP, GeoJSON, WMS/WMTS, and GeoTIFF.',
+    title: 'GIS Format Inspection',
+    description: 'Native inspection and metadata extraction for vector, raster, and CAD spatial files.',
     icon: Layers,
   },
   {
@@ -86,13 +86,13 @@ const WHY_VIBA_FEATURES = [
     icon: Globe2,
   },
   {
-    title: 'Source & Licence Transparency',
-    description: 'Every record preserves original agency attribution, official URL, and applicable licence.',
+    title: 'Verified Rights & Licensing',
+    description: 'Every resource is privately curated with clear licensing, metadata, and access permissions.',
     icon: ShieldCheck,
   },
   {
     title: 'AI-Assisted Search',
-    description: 'Provider-independent natural-language query understanding and resource classification.',
+    description: 'Natural-language query understanding and intelligent spatial resource classification.',
     icon: Sparkles,
   },
 ];
@@ -121,13 +121,13 @@ export default function HomePage() {
       {/* A. Hero Section */}
       <section className="border-b border-surface-border bg-white">
         <div className="mx-auto max-w-5xl px-4 py-14 text-center sm:px-6 sm:py-20 lg:px-8">
-          <StatusBadge variant="teal">National Public Geospatial Discovery</StatusBadge>
+          <StatusBadge variant="teal">Private GIS Resource Platform</StatusBadge>
           <h1 className="mt-4 text-[30px] font-bold tracking-tight text-navy sm:text-[36px]">
-            India&apos;s Geospatial Resources. One Connected Platform.
+            Private GIS Resources. One Connected Platform.
           </h1>
           <p className="mx-auto mt-3 max-w-2xl text-base text-ink-muted">
-            Discover, explore and access topographic maps, GIS datasets, satellite data and
-            government resources from across India — all in one place.
+            Discover, preview, and download curated KML/KMZ, Shapefiles, GeoJSON, GeoPackage,
+            DEM, GeoTIFF, and spatial datasets — all in one place.
           </p>
 
           <div className="mx-auto mt-8 max-w-3xl">
@@ -161,7 +161,7 @@ export default function HomePage() {
           <div className="mb-8">
             <h2>Resource Categories</h2>
             <p className="mt-1 text-sm text-ink-muted">
-              Browse curated public geospatial collections by data type and mapping purpose.
+              Browse privately managed geospatial collections by format and mapping purpose.
             </p>
           </div>
 
@@ -193,7 +193,7 @@ export default function HomePage() {
           ) : featuredResources.length === 0 ? (
             <EmptyState
               title="No catalogue resources published yet"
-              description="ViBa Nexus displays only verified, genuine government records. Published resources will appear here as official datasets are verified."
+              description="ViBa Nexus displays only verified, authorized GIS resources. Published datasets will appear here once added and verified."
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -213,9 +213,9 @@ export default function HomePage() {
               <StatusBadge variant="navy">Interactive Web GIS</StatusBadge>
               <h2 className="mt-3">India GIS Explorer</h2>
               <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                Preview spatial datasets across India using open-source Leaflet mapping. Inspect
-                GeoJSON, KML/KMZ, Shapefile metadata, or overlay OGC WMS/WMTS layers from official
-                government map servers with live coordinate readout.
+                Preview spatial datasets using interactive Leaflet mapping. Inspect GeoJSON,
+                KML/KMZ, Shapefile metadata, or overlay OGC WMS/WMTS layers with live coordinate
+                readout.
               </p>
               <div className="mt-5">
                 <Link
@@ -239,8 +239,8 @@ export default function HomePage() {
           <div className="mb-8 max-w-2xl">
             <h2>Why ViBa Nexus?</h2>
             <p className="mt-1 text-sm text-ink-muted">
-              Built for researchers, urban planners, students, and civic technologists seeking
-              transparent access to India&apos;s public geospatial infrastructure.
+              Built for GIS analysts, urban planners, engineers, and researchers seeking reliable
+              access to privately curated spatial data.
             </p>
           </div>
 

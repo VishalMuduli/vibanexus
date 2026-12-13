@@ -79,7 +79,7 @@ export default function AdminOverviewPage() {
         <div>
           <h1 className="text-2xl font-bold text-navy">ViBa Nexus Admin Dashboard</h1>
           <p className="mt-1 text-xs text-ink-muted">
-            Centralized operational control for government sources, GIS catalogues, uploads, users, and system services.
+            Centralized operational control for private GIS resources, categories, uploads, users, and system services.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadDashboard()} disabled={loading}>
@@ -95,7 +95,7 @@ export default function AdminOverviewPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Global admin search across resources, government sources, and users..."
+            placeholder="Global admin search across resources and users..."
             className="flex-1 rounded-md border border-surface-border px-3 py-2 text-xs"
           />
           <Button type="submit" size="sm">
@@ -237,9 +237,7 @@ export default function AdminOverviewPage() {
           <h2 className="text-sm font-semibold text-navy">GIS & Data Modules Overview</h2>
           <div className="mt-3 grid gap-2.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: 'Toposheet Library', count: summary.gis_modules.toposheets, href: '/admin/toposheets' },
               { label: 'GIS Data Library', count: summary.gis_modules.gis_datasets, href: '/admin/gis-data' },
-              { label: 'Gov Documents', count: summary.gis_modules.government_documents, href: '/admin/government-documents' },
               { label: 'Satellite Data', count: summary.gis_modules.satellite_products, href: '/admin/satellite-data' },
               { label: 'Map Gallery', count: summary.gis_modules.map_gallery, href: '/admin/map-gallery' },
               { label: 'India Boundaries', count: summary.gis_modules.administrative_boundaries, href: '/admin/administrative-boundaries' },

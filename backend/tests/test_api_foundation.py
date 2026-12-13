@@ -93,9 +93,9 @@ def test_gis_inspect_geojson():
 
 
 def test_ai_understand_query_and_assistant():
-    u_resp = client.post("/api/v1/ai/understand-query", json={"query": "toposheet 1:50000 shapefile"})
+    u_resp = client.post("/api/v1/ai/understand-query", json={"query": "shapefile kml geojson"})
     assert u_resp.status_code == 200
-    assert "toposheet" in u_resp.json()["inferred_categories"]
+    assert "shapefiles" in u_resp.json()["inferred_categories"]
 
     a_resp = client.post("/api/v1/ai/assistant", json={"question": "What CRS does WGS84 use?"})
     assert a_resp.status_code == 200
@@ -149,9 +149,9 @@ def test_search_suggestions_history_and_ai_search():
     assert s_resp.status_code == 200
     assert "search_provider" in s_resp.json()
 
-    sug_resp = client.get("/api/v1/search/suggestions?q=Od")
+    sug_resp = client.get("/api/v1/search/suggestions?q=Shap")
     assert sug_resp.status_code == 200
-    assert any("Odisha" in item for item in sug_resp.json())
+    assert any("Shapefile" in item for item in sug_resp.json())
 
     ai_resp = client.post(
         "/api/v1/ai/search",
@@ -163,65 +163,15 @@ def test_search_suggestions_history_and_ai_search():
     assert "explanation" in body
 
 
-def test_toposheet_lifecycle_spatial_search_and_import():
-    admin_headers = {"Authorization": "Bearer dev-admin-token"}
-
-    # Public endpoint starts empty (no fake sheets)
-    assert client.get("/api/v1/toposheets").json()["meta"]["total_items"] == 0
-
-    # Create a sheet with verified footprint
-    create_resp = client.post(
-        "/api/v1/admin/toposheets",
-        headers=admin_headers,
-        json={
-            "sheet_number": "73C/1",
-            "sheet_name": "Sundargarh Test Sheet",
-            "map_series": "Open Series Map",
-            "scale": "1:50,000",
-            "state": "Odisha",
-            "district": "Sundargarh",
-            "bounding_box": [84.0, 22.0, 84.25, 22.25],
-            "official_source_url": "https://onlinemaps.surveyofindia.gov.in/",
-            "available_formats": ["PDF"],
-            "licence": "SOI Open Series Map Terms",
-        },
-    )
-    assert create_resp.status_code == 201
-    sheet_id = create_resp.json()["sheet_id"]
-
-    # Draft sheet must not appear publicly
-    assert client.get("/api/v1/toposheets").json()["meta"]["total_items"] == 0
-
-    # Verify and publish
-    assert client.post(
-        f"/api/v1/admin/toposheets/{sheet_id}/verify",
-        headers=admin_headers,
-        json={"status": "verified", "notes": "Verified index."},
-    ).status_code == 200
-    assert client.post(
-        f"/api/v1/admin/toposheets/{sheet_id}/publish",
-        headers=admin_headers,
-    ).status_code == 200
-
-    # Spatial point-in-bbox search inside [84.0..84.25, 22.0..22.25]
-    spatial = client.get("/api/v1/toposheets/search?lat=22.1&lon=84.1")
-    assert spatial.status_code == 200
-    assert spatial.json()["meta"]["total_items"] == 1
-    assert spatial.json()["items"][0]["sheet_number"] == "73C/1"
-
-    # Invalid coordinate validation
-    assert client.get("/api/v1/toposheets/search?lat=999&lon=84.1").status_code == 422
-
-    # CSV import dry-run rejects invalid/duplicate rows cleanly
-    csv_data = "sheet_number,official_source_url,scale\n73C/2,https://www.surveyofindia.gov.in/,1:50,000\n,https://www.surveyofindia.gov.in/,1:50,000\n"
-    imp = client.post(
-        "/api/v1/admin/toposheets/import?dry_run=true",
-        headers=admin_headers,
-        files={"file": ("sheets.csv", csv_data.encode("utf-8"), "text/csv")},
-    )
-    assert imp.status_code == 200
-    assert imp.json()["valid_count"] == 1
-    assert imp.json()["rejected_count"] == 1
+def test_government_endpoints_removed_and_private_categories_active():
+    assert client.get("/api/v1/toposheets").status_code == 404
+    assert client.get("/api/v1/government-documents").status_code == 404
+    cats = client.get("/api/v1/categories").json()
+    cat_ids = {c["category_id"] for c in cats}
+    assert "kml_kmz" in cat_ids
+    assert "shapefiles" in cat_ids
+    assert "toposheet" not in cat_ids
+    assert "government_document" not in cat_ids
 
 
 def test_gis_data_library_endpoints_and_format_detection():
@@ -233,20 +183,6 @@ def test_gis_data_library_endpoints_and_format_detection():
     # Empty public state before any verified dataset is published
     resp = client.get("/api/v1/gis-data")
     assert resp.status_code == 200
-
-
-def test_government_documents_library_endpoints():
-    cats = client.get("/api/v1/government-documents/categories")
-    assert cats.status_code == 200
-    assert len(cats.json()) == 9
-
-    depts = client.get("/api/v1/government-documents/departments")
-    assert depts.status_code == 200
-
-    # Empty public state before any verified document is published
-    docs = client.get("/api/v1/government-documents")
-    assert docs.status_code == 200
-    assert docs.json()["meta"]["total_items"] == 0
 
 
 def test_satellite_data_library_endpoints():
@@ -1017,7 +953,6 @@ def test_analytics_and_reporting_suite():
         "/api/v1/admin/analytics/users",
         "/api/v1/admin/analytics/storage",
         "/api/v1/admin/analytics/gis",
-        "/api/v1/admin/analytics/toposheets",
         "/api/v1/admin/analytics/satellite-data",
         "/api/v1/admin/analytics/documents",
         "/api/v1/admin/analytics/ai",
@@ -1338,3 +1273,60 @@ def test_razorpay_checkout_endpoints(monkeypatch):
     assert ok.status_code == 200
     assert ok.json()["verified"] is True
     assert ok.json()["razorpay_payment_id"] == "pay_test_999"
+
+
+def test_performance_and_security_suite():
+    admin_headers = {"Authorization": "Bearer dev-admin-token"}
+
+    # Public health & readiness expose minimal info and security headers
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+    assert "X-Request-ID" in h.headers
+    assert "X-Response-Time-Ms" in h.headers
+    assert h.headers.get("X-Content-Type-Options") == "nosniff"
+    assert h.headers.get("X-Frame-Options") == "DENY"
+
+    rdy = client.get("/health/ready")
+    assert rdy.status_code == 200
+    assert rdy.json()["status"] in ("ready", "degraded")
+
+    # Admin performance & security endpoints reject unauthenticated callers
+    assert client.get("/api/v1/admin/performance/overview").status_code == 401
+    assert client.get("/api/v1/admin/security/overview").status_code == 401
+
+    # Admin performance overview returns real measured timings
+    perf = client.get("/api/v1/admin/performance/overview", headers=admin_headers)
+    assert perf.status_code == 200
+    assert perf.json()["measured_requests_count"] >= 1
+    assert perf.json()["measurement_source"] == "measured"
+
+    # Super-admin updates security settings and logs security_configuration_changed event
+    sec_set = client.patch(
+        "/api/v1/admin/security/settings",
+        headers=admin_headers,
+        json={"rate_limit_configuration": {"public_search_per_minute": 80, "admin_per_minute": 200}},
+    )
+    assert sec_set.status_code == 200
+    assert sec_set.json()["rate_limit_configuration"]["public_search_per_minute"] == 80
+
+    events = client.get("/api/v1/admin/security/events", headers=admin_headers)
+    assert events.status_code == 200
+    assert any(ev["event_type"] == "security_configuration_changed" for ev in events.json())
+
+    sec_ov = client.get("/api/v1/admin/security/overview", headers=admin_headers)
+    assert sec_ov.status_code == 200
+    assert sec_ov.json()["total_events"] >= 1
+
+    # Verify rate-limit enforcement returns 429 and records rate_limit_exceeded
+    client.patch(
+        "/api/v1/admin/security/settings",
+        headers=admin_headers,
+        json={"rate_limit_configuration": {"public_search_per_minute": 2}},
+    )
+    assert client.get("/api/v1/public/search", headers={"X-Enforce-Rate-Limit": "true"}).status_code == 200
+    assert client.get("/api/v1/public/search", headers={"X-Enforce-Rate-Limit": "true"}).status_code == 200
+    rl_resp = client.get("/api/v1/public/search", headers={"X-Enforce-Rate-Limit": "true"})
+    assert rl_resp.status_code == 429
+    events_after_rl = client.get("/api/v1/admin/security/events", headers=admin_headers).json()
+    assert any(ev["event_type"] == "rate_limit_exceeded" for ev in events_after_rl)
