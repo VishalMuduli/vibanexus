@@ -36,6 +36,7 @@ from app.services.document_verification_engine import (
     verify_verhoeff,
 )
 from app.services.firebase_service import firebase_service
+from app.services.upload_config_service import upload_config_service
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -351,8 +352,8 @@ class SubscriptionService:
             "retention_expires_at": retention_expires,
         }
         firebase_service.set_document(KYC_COL, user_id, doc)
-        self._notify(user_id, "Identity verification details submitted. Upload Aadhaar and PAN documents for AI/ML verification.")
-        return self._to_kyc_record(doc)
+        self._notify(user_id, "Identity verification details submitted. Upload Aadhaar and PAN documents to complete verification.")
+        return self._to_kyc_record(doc, include_internal_ai=False)
 
     async def upload_kyc_document(
         self,
@@ -368,11 +369,13 @@ class SubscriptionService:
         if not kyc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submit KYC details before uploading documents.")
         filename = (file.filename or "doc.jpg").lower()
-        if not any(filename.endswith(ext) for ext in _ALLOWED_KYC_EXTS):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only JPG, JPEG, PNG, and PDF files are permitted.")
         content = await file.read()
-        if not content or len(content) > 10 * 1024 * 1024:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="KYC document must be between 1 byte and 10 MB.")
+        upload_config_service.validate_upload(
+            doc_type=doc_type,
+            filename=filename,
+            declared_content_type=file.content_type,
+            content=content,
+        )
 
         self._validate_and_scan_kyc_bytes(filename, content)
 
@@ -458,7 +461,12 @@ class SubscriptionService:
 
         return self.evaluate_kyc_documents(user_id)
 
-    def evaluate_kyc_documents(self, user_id: str, actor_uid: str = "ai_verification_engine") -> KycProfileRecord:
+    def evaluate_kyc_documents(
+        self,
+        user_id: str,
+        actor_uid: str = "ai_verification_engine",
+        include_internal_ai: bool = True,
+    ) -> KycProfileRecord:
         """Run cross-document matching, authoritative checks, fraud scoring, and decision engine."""
         kyc = firebase_service.get_document(KYC_COL, user_id)
         if not kyc:
@@ -525,7 +533,7 @@ class SubscriptionService:
             remarks=eval_result["ai_explanation"][:500],
             admin_uid=actor_uid,
         )
-        return self._to_kyc_record(kyc)
+        return self._to_kyc_record(kyc, include_internal_ai=include_internal_ai)
 
     def _validate_and_scan_kyc_bytes(self, filename: str, content: bytes) -> None:
         """Verify file magic bytes match extension and scan for embedded scripts/malware signatures."""
@@ -589,7 +597,7 @@ class SubscriptionService:
 
     def get_kyc(self, user_id: str) -> Optional[KycProfileRecord]:
         doc = firebase_service.get_document(KYC_COL, user_id)
-        return self._to_kyc_record(doc) if doc else None
+        return self._to_kyc_record(doc, include_internal_ai=False) if doc else None
 
     def list_kyc_requests(self, status_filter: Optional[str] = None) -> List[KycProfileRecord]:
         docs = firebase_service.list_documents(KYC_COL)
@@ -1157,18 +1165,21 @@ class SubscriptionService:
         sub = self.get_active_subscription(user_id)
         ist_date = _ist_date_str()
         qdoc = firebase_service.get_document(QUOTAS_COL, f"{user_id}:{ist_date}") or {}
-        used = int(qdoc.get("downloads_used", 0))
+        used = int(qdoc.get("downloads_used") or 0)
         limit = sub.daily_download_limit if sub else 0
         free_trial_used = any(
             s.get("user_id") == user_id and s.get("plan_code") == PlanCode.FREE_TRIAL.value
             for s in firebase_service.list_documents(SUBS_COL)
         )
-        payments = [
-            PaymentTransactionRecord(**p)
-            for p in firebase_service.list_documents(PAYMENTS_COL)
-            if p.get("user_id") == user_id
-        ]
-        payments.sort(key=lambda p: p.created_at, reverse=True)
+        payments: List[PaymentTransactionRecord] = []
+        for p in firebase_service.list_documents(PAYMENTS_COL):
+            if p.get("user_id") != user_id:
+                continue
+            try:
+                payments.append(PaymentTransactionRecord(**p))
+            except Exception:
+                continue
+        payments.sort(key=lambda p: str(p.created_at or ""), reverse=True)
         notifs = [n for n in firebase_service.list_documents(NOTIFS_COL) if n.get("user_id") == user_id]
         notifs.sort(key=lambda n: str(n.get("created_at", "")), reverse=True)
 
@@ -1186,9 +1197,9 @@ class SubscriptionService:
             kyc_profile=kyc,
             masked_aadhaar=kyc.aadhaar_masked if kyc else None,
             masked_pan=kyc.pan_masked if kyc else None,
-            account_status=str(user_doc.get("account_status", "active")),
-            full_name=(kyc.full_name if kyc else "") or str(user_doc.get("full_name", "")),
-            email=(kyc.email if kyc else "") or str(user_doc.get("email", "")),
+            account_status=str(user_doc.get("account_status") or "active"),
+            full_name=(kyc.full_name if kyc else "") or str(user_doc.get("full_name") or ""),
+            email=(kyc.email if kyc else "") or str(user_doc.get("email") or ""),
             mobile_number=kyc.mobile_number if kyc else "",
             free_trial_used=free_trial_used,
             subscription=sub,
@@ -1247,7 +1258,7 @@ class SubscriptionService:
     # ------------------------------------------------------------------
     def admin_list_subscriptions(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         subs = firebase_service.list_documents(SUBS_COL)
-        kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL)}
+        kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL) if k.get("user_id")}
         ist_date = _ist_date_str()
         out = []
         for s in subs:
@@ -1615,8 +1626,33 @@ class SubscriptionService:
             zf.writestr("xl/worksheets/sheet2.xml", _sheet_xml(pay_headers, pay_data))
         return buf.getvalue()
 
-    def _to_kyc_record(self, doc: Dict[str, Any]) -> KycProfileRecord:
-        cleaned = {k: v for k, v in doc.items() if k not in ("aadhaar_fingerprint", "pan_fingerprint")}
+    def sanitize_kyc_for_customer(self, rec: Optional[KycProfileRecord]) -> Optional[KycProfileRecord]:
+        if rec is None:
+            return None
+        return self._to_kyc_record(rec.model_dump(mode="json"), include_internal_ai=False)
+
+    def _to_kyc_record(self, doc: Dict[str, Any], include_internal_ai: bool = True) -> KycProfileRecord:
+        internal_ai_fields = {
+            "risk_score",
+            "risk_level",
+            "ocr_status",
+            "authenticity_status",
+            "aadhaar_verification_result",
+            "pan_verification_result",
+            "aadhaar_official_status",
+            "pan_official_status",
+            "duplicate_alert",
+            "risk_indicators",
+            "ai_explanation",
+            "decision_reasons",
+            "cross_document_match",
+            "document_reports",
+            "evaluated_at",
+        }
+        excluded = {"aadhaar_fingerprint", "pan_fingerprint"}
+        if not include_internal_ai:
+            excluded |= internal_ai_fields
+        cleaned = {k: v for k, v in doc.items() if k not in excluded}
         return KycProfileRecord(**cleaned)
 
     def _notify(self, user_id: str, message: str) -> None:

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, Search, User, X } from 'lucide-react';
+import { Menu, Search, Shield, User, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Dropdown } from '@/components/ui/Dropdown';
@@ -26,7 +26,8 @@ const PRIMARY_LINKS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user, profile, role } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
@@ -90,6 +91,15 @@ export function Header() {
 
           {user ? (
             <div className="hidden items-center gap-1.5 sm:flex">
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-navy px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-navy-light"
+                >
+                  <Shield className="h-3.5 w-3.5 text-teal" />
+                  Admin
+                </Link>
+              )}
               <Link
                 href="/profile"
                 className="inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal"
@@ -184,13 +194,24 @@ export function Header() {
             })}
             <div className="mt-2 flex gap-2 border-t border-surface-border pt-2">
               {user ? (
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex-1 rounded-md bg-navy px-3 py-2 text-center text-sm font-medium text-white"
-                >
-                  My Profile
-                </Link>
+                <div className="flex flex-1 gap-2">
+                  {isAdmin && (
+                    <Link
+                      href="/admin"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex-1 rounded-md bg-teal px-3 py-2 text-center text-sm font-semibold text-white"
+                    >
+                      Admin
+                    </Link>
+                  )}
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex-1 rounded-md bg-navy px-3 py-2 text-center text-sm font-medium text-white"
+                  >
+                    My Profile
+                  </Link>
+                </div>
               ) : (
                 <>
                   <Link

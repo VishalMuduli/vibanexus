@@ -14,6 +14,7 @@ from app.api.v1 import (
     india_gis,
     map_preview,
     maps,
+    popups_uploads,
     razorpay,
     resource_updates,
     resources,
@@ -46,6 +47,8 @@ api_router.include_router(map_preview.public_router)
 api_router.include_router(map_preview.admin_router)
 api_router.include_router(subscriptions.public_router)
 api_router.include_router(subscriptions.admin_router)
+api_router.include_router(popups_uploads.public_router)
+api_router.include_router(popups_uploads.admin_router)
 api_router.include_router(razorpay.router)
 api_router.include_router(files.admin_router)
 api_router.include_router(search.router)

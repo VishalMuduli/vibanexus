@@ -135,7 +135,7 @@ export default function KycVerificationPage() {
       const updated = await apiClient.kyc.uploadDocument(docType, file, undefined, docType === 'e_aadhaar' ? pdfPassword.trim() || undefined : undefined);
       setUploadProgress((prev) => ({ ...prev, [docType]: 100 }));
       setKyc(updated);
-      setMsg(`${docType.replace(/_/g, ' ')} encrypted, uploaded, and analyzed by AI verification engine.`);
+      setMsg(`${docType.replace(/_/g, ' ')} uploaded securely for verification.`);
     } catch (err) {
       setUploadProgress((prev) => {
         const next = { ...prev };
@@ -339,7 +339,7 @@ export default function KycVerificationPage() {
             <div>
               <h2 className="text-sm font-semibold text-navy">2. Upload Identity Documents (JPG, JPEG, PNG, PDF)</h2>
               <p className="mt-0.5 text-[11px] text-ink-muted">
-                Document uploads and AI verification never consume your download credits.
+                Document uploads and verification never consume your download credits.
               </p>
             </div>
             <div className="flex items-center gap-2">

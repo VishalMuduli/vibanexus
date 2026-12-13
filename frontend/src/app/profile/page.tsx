@@ -25,10 +25,12 @@ import type {
   KycProfileRecord,
   KycStatus,
   PlanCode,
+  PopupRecord,
   SubscriptionPlanConfig,
   UserDashboardSummary,
 } from '@/types';
 import { RequireAuth } from '@/components/auth/RequireAuth';
+import { DocumentUploadModal } from '@/components/kyc/DocumentUploadModal';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -66,22 +68,22 @@ declare global {
 function formatKycStatusLabel(status?: KycStatus): string {
   switch (status) {
     case 'approved':
-      return 'Approved';
+      return 'Verification Approved';
     case 'rejected':
-      return 'Rejected';
+      return 'Verification Rejected';
     case 'resubmission_required':
       return 'Resubmission Required';
     case 'suspended':
       return 'Suspended';
     case 'processing':
-      return 'Processing';
+      return 'Documents Submitted';
     case 'manual_review_required':
     case 'pending_verification':
     case 'ai_verification_completed':
     case 'official_verification_pending':
-      return 'Pending Review';
+      return 'Verification Pending';
     default:
-      return 'Not Submitted';
+      return 'Documents Not Submitted';
   }
 }
 
@@ -131,6 +133,8 @@ function ProfileContent() {
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
   const [submittingKyc, setSubmittingKyc] = useState(false);
   const [kycMsg, setKycMsg] = useState<string | null>(null);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadPopupConfig, setUploadPopupConfig] = useState<PopupRecord | null>(null);
 
   // Subscription & Razorpay state
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'debit_card' | 'credit_card' | 'net_banking'>('upi');
@@ -143,11 +147,13 @@ function ProfileContent() {
     setGlobalError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
-      const [dash, kycRec, planList] = await Promise.all([
+      const [dash, kycRec, planList, activePopups] = await Promise.all([
         apiClient.subscriptions.getDashboard(token).catch(() => null),
         apiClient.kyc.getMe(token).catch(() => null),
         apiClient.subscriptions.listPlans().catch(() => []),
+        apiClient.popups.getActive(token).catch(() => []),
       ]);
+      setUploadPopupConfig(activePopups.find((p) => p.category === 'identity_document_upload') || null);
       setDashboard(dash);
       setKyc(kycRec || dash?.kyc_profile || null);
       setPlans(planList);
@@ -274,7 +280,7 @@ function ProfileContent() {
       await apiClient.kyc.evaluate(token);
       setStagedFiles({});
       await loadAccountData();
-      setKycMsg('Documents saved securely and analyzed by the AI/ML verification workflow.');
+      setKycMsg('Your identity documents have been submitted successfully and are awaiting verification.');
     } catch (err) {
       setGlobalError(err instanceof ApiClientError ? err.message : 'Identity verification submission failed.');
     } finally {
@@ -650,27 +656,36 @@ function ProfileContent() {
                 {kyc && (
                   <div className="mt-4 grid gap-3 rounded-lg border border-surface-border bg-surface-muted p-3 sm:grid-cols-3">
                     <div>
-                      <span className="text-ink-muted">Aadhaar AI/ML Status</span>
-                      <p className="font-semibold text-navy">{kyc.aadhaar_verification_result || 'Pending upload'}</p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">PAN AI/ML Status</span>
-                      <p className="font-semibold text-navy">{kyc.pan_verification_result || 'Pending upload'}</p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">Admin Review Status</span>
+                      <span className="text-ink-muted">Aadhaar Document</span>
                       <p className="font-semibold text-navy">
-                        {kyc.reviewed_at ? `Reviewed (${formatKycStatusLabel(kyc.status)})` : 'Pending Admin Review'}
+                        {kyc.aadhaar_front_uploaded || kyc.e_aadhaar_uploaded ? 'Uploaded' : 'Not Uploaded'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">PAN Document</span>
+                      <p className="font-semibold text-navy">
+                        {kyc.pan_card_uploaded || kyc.e_pan_uploaded ? 'Uploaded' : 'Not Uploaded'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">Verification Status</span>
+                      <p className="font-semibold text-navy">
+                        {formatKycStatusLabel(kyc.status)}
                       </p>
                     </div>
                   </div>
                 )}
 
-                {kyc?.ai_explanation && (
-                  <p className="mt-3 rounded border border-surface-border bg-white p-2.5 text-ink-muted">
-                    <strong className="text-navy">AI/ML Analysis:</strong> {kyc.ai_explanation}
-                  </p>
-                )}
+                {kyc &&
+                  kyc.status !== 'approved' &&
+                  kyc.status !== 'rejected' &&
+                  kyc.status !== 'resubmission_required' &&
+                  kyc.status !== 'suspended' &&
+                  (kyc.aadhaar_front_uploaded || kyc.e_aadhaar_uploaded || kyc.pan_card_uploaded || kyc.e_pan_uploaded) && (
+                    <p className="mt-3 rounded border border-surface-border bg-white p-2.5 text-ink-muted">
+                      Your identity documents have been submitted successfully and are awaiting verification.
+                    </p>
+                  )}
 
                 {kyc?.rejection_remarks && (
                   <p className="mt-3 rounded border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
@@ -755,29 +770,29 @@ function ProfileContent() {
                 </Card>
 
                 <Card className="p-5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-navy">Aadhaar Details (PDF, JPG, JPEG, PNG)</h3>
-                    <input
-                      type="password"
-                      value={pdfPassword}
-                      onChange={(e) => setPdfPassword(e.target.value)}
-                      placeholder="e-Aadhaar PDF password (if locked)"
-                      className="rounded border border-surface-border px-2.5 py-1 text-[11px]"
-                    />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-navy">Aadhaar &amp; PAN Documents</h3>
+                      <p className="mt-0.5 text-ink-muted">
+                        Upload Aadhaar Front, Aadhaar Back (if required), and PAN Card (PDF, JPG, JPEG, PNG).
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={effectiveStatus === 'approved' || !kyc}
+                      onClick={() => setUploadModalOpen(true)}
+                    >
+                      <Upload className="mr-1.5 h-3.5 w-3.5" />
+                      Upload Documents
+                    </Button>
                   </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                    {renderUploadSlot('aadhaar_front', 'Aadhaar Front', Boolean(kyc?.aadhaar_front_uploaded))}
-                    {renderUploadSlot('aadhaar_back', 'Aadhaar Back (Optional)', Boolean(kyc?.aadhaar_back_uploaded))}
-                    {renderUploadSlot('e_aadhaar', 'e-Aadhaar / Masked PDF', Boolean(kyc?.e_aadhaar_uploaded))}
-                  </div>
-                </Card>
-
-                <Card className="p-5 text-xs">
-                  <h3 className="text-sm font-semibold text-navy">PAN Details (PDF, JPG, JPEG, PNG)</h3>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {renderUploadSlot('pan_card', 'PAN Card', Boolean(kyc?.pan_card_uploaded))}
-                    {renderUploadSlot('e_pan', 'e-PAN PDF (Optional)', Boolean(kyc?.e_pan_uploaded))}
-                  </div>
+                  {!kyc && (
+                    <p className="mt-2 text-[11px] text-amber-800">
+                      Save your identity details below first, then click Upload Documents to open the secure upload modal.
+                    </p>
+                  )}
                 </Card>
 
                 <Card className="p-5 text-xs">
@@ -792,16 +807,22 @@ function ProfileContent() {
                       I consent to ViBa Nexus collecting, encrypting, and verifying my Aadhaar and PAN documents for identity verification and download authorization. Documents are encrypted at rest and never exposed publicly.
                     </span>
                   </label>
-                  <div className="mt-4">
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <Button type="submit" disabled={submittingKyc || effectiveStatus === 'approved'}>
                       {submittingKyc
-                        ? 'Uploading & Running AI Verification...'
+                        ? 'Submitting...'
                         : effectiveStatus === 'approved'
-                          ? 'Identity Approved'
+                          ? 'Verification Approved'
                           : effectiveStatus === 'resubmission_required' || effectiveStatus === 'rejected'
                             ? 'Resubmit for Verification'
-                            : 'Submit for Verification'}
+                            : 'Save Identity Details'}
                     </Button>
+                    {kyc && effectiveStatus !== 'approved' && (
+                      <Button type="button" variant="outline" onClick={() => setUploadModalOpen(true)}>
+                        <Upload className="mr-1.5 h-3.5 w-3.5" />
+                        Upload Documents
+                      </Button>
+                    )}
                   </div>
                 </Card>
               </form>
@@ -987,6 +1008,18 @@ function ProfileContent() {
           )}
         </div>
       </div>
+
+      <DocumentUploadModal
+        open={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        kyc={kyc}
+        popupConfig={uploadPopupConfig}
+        onSuccess={(updated) => {
+          setKyc(updated);
+          setKycMsg('Your identity documents have been submitted successfully and are awaiting verification.');
+          void loadAccountData();
+        }}
+      />
     </div>
   );
 }

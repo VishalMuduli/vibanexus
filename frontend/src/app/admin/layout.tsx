@@ -47,6 +47,8 @@ const ADMIN_ITEMS = [
   { href: '/admin/users', label: 'User Management', icon: Users, superOnly: true },
   { href: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, superOnly: false },
   { href: '/admin/subscriptions', label: 'Subscriptions', icon: CheckCircle2, superOnly: false },
+  { href: '/admin/popups', label: 'Popup Management', icon: Bell, superOnly: false },
+  { href: '/admin/upload-settings', label: 'Upload Settings', icon: UploadCloud, superOnly: false },
   { href: '/admin/roles', label: 'Role Management', icon: KeyRound, superOnly: true },
   { href: '/admin/ai-settings', label: 'AI Settings', icon: Cpu, superOnly: true },
   { href: '/admin/system-settings', label: 'System Settings', icon: Settings, superOnly: true },

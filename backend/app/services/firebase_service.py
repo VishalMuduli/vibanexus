@@ -1,7 +1,10 @@
 import json
 import os
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 from app.core.config import get_settings
+from app.core.exceptions import AppException
+from app.core.logging import logger
 
 try:
     import firebase_admin
@@ -110,30 +113,78 @@ class FirebaseService:
             self._memory_collections[collection_name] = InMemoryCollection()
         return self._memory_collections[collection_name]
 
+    def _normalize_value(self, value: Any) -> Any:
+        if isinstance(value, datetime):
+            return value.isoformat()
+        if isinstance(value, dict):
+            return {k: self._normalize_value(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._normalize_value(v) for v in value]
+        return value
+
     def get_document(self, collection: str, doc_id: str) -> Optional[Dict[str, Any]]:
         if self._db is not None:
-            snap = self._db.collection(collection).document(doc_id).get()
-            return snap.to_dict() if snap.exists else None
+            try:
+                snap = self._db.collection(collection).document(doc_id).get()
+                if not snap.exists:
+                    return None
+                raw = snap.to_dict()
+                return self._normalize_value(raw) if raw is not None else None
+            except Exception as exc:
+                logger.exception("Firestore get_document failed for %s/%s: %s", collection, doc_id, exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to read from the database right now. Please try again.",
+                    status_code=503,
+                )
         return self._mem(collection).get(doc_id)
 
     def set_document(self, collection: str, doc_id: str, data: Dict[str, Any]) -> None:
         if self._db is not None:
-            self._db.collection(collection).document(doc_id).set(data)
+            try:
+                self._db.collection(collection).document(doc_id).set(data)
+            except Exception as exc:
+                logger.exception("Firestore set_document failed for %s/%s: %s", collection, doc_id, exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to save to the database right now. Please try again.",
+                    status_code=503,
+                )
         else:
             self._mem(collection).set(doc_id, data)
 
     def delete_document(self, collection: str, doc_id: str) -> bool:
         if self._db is not None:
-            ref = self._db.collection(collection).document(doc_id)
-            if not ref.get().exists:
-                return False
-            ref.delete()
-            return True
+            try:
+                ref = self._db.collection(collection).document(doc_id)
+                if not ref.get().exists:
+                    return False
+                ref.delete()
+                return True
+            except Exception as exc:
+                logger.exception("Firestore delete_document failed for %s/%s: %s", collection, doc_id, exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to delete from the database right now. Please try again.",
+                    status_code=503,
+                )
         return self._mem(collection).delete(doc_id)
 
     def list_documents(self, collection: str) -> List[Dict[str, Any]]:
         if self._db is not None:
-            return [doc.to_dict() for doc in self._db.collection(collection).stream() if doc.exists]
+            try:
+                return [
+                    self._normalize_value(doc.to_dict())
+                    for doc in self._db.collection(collection).stream()
+                    if doc.exists
+                ]
+            except Exception as exc:
+                logger.exception("Firestore list_documents failed for %s: %s", collection, exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to query the database right now. Please try again.",
+                    status_code=503,
+                )
         return self._mem(collection).list_all()
 
     def verify_id_token(self, token: str) -> Dict[str, Any]:

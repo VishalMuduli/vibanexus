@@ -39,7 +39,9 @@ def list_subscription_plans() -> List[SubscriptionPlanConfig]:
 
 @public_router.get("/subscriptions/dashboard", response_model=UserDashboardSummary)
 def get_user_dashboard(user: Dict[str, Any] = Depends(get_current_user)) -> UserDashboardSummary:
-    return subscription_service.get_user_dashboard(user["uid"])
+    summary = subscription_service.get_user_dashboard(user["uid"])
+    summary.kyc_profile = subscription_service.sanitize_kyc_for_customer(summary.kyc_profile)
+    return summary
 
 
 @public_router.post("/subscriptions/free-trial", response_model=UserSubscriptionRecord, status_code=status.HTTP_201_CREATED)
@@ -106,7 +108,7 @@ def get_payment_receipt(
 
 @public_router.get("/kyc/me", response_model=Optional[KycProfileRecord])
 def get_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> Optional[KycProfileRecord]:
-    return subscription_service.get_kyc(user["uid"])
+    return subscription_service.sanitize_kyc_for_customer(subscription_service.get_kyc(user["uid"]))
 
 
 @public_router.post("/kyc/submit", response_model=KycProfileRecord, status_code=status.HTTP_201_CREATED)
@@ -114,9 +116,10 @@ def submit_kyc(
     payload: KycSubmissionRequest,
     user: Dict[str, Any] = Depends(get_current_user),
 ) -> KycProfileRecord:
-    return subscription_service.submit_kyc(
+    rec = subscription_service.submit_kyc(
         user["uid"], payload, email_verified=bool(user.get("email_verified", True))
     )
+    return subscription_service.sanitize_kyc_for_customer(rec) or rec
 
 
 @public_router.post("/kyc/upload/{doc_type}", response_model=KycProfileRecord)
@@ -126,12 +129,14 @@ async def upload_kyc_document(
     pdf_password: Optional[str] = Query(default=None),
     user: Dict[str, Any] = Depends(get_current_user),
 ) -> KycProfileRecord:
-    return await subscription_service.upload_kyc_document(user["uid"], doc_type, file, pdf_password=pdf_password)
+    rec = await subscription_service.upload_kyc_document(user["uid"], doc_type, file, pdf_password=pdf_password)
+    return subscription_service.sanitize_kyc_for_customer(rec) or rec
 
 
 @public_router.post("/kyc/evaluate", response_model=KycProfileRecord)
 def evaluate_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> KycProfileRecord:
-    return subscription_service.evaluate_kyc_documents(user["uid"], actor_uid=user["uid"])
+    rec = subscription_service.evaluate_kyc_documents(user["uid"], actor_uid=user["uid"])
+    return subscription_service.sanitize_kyc_for_customer(rec) or rec
 
 
 @public_router.get("/kyc/download-permission")

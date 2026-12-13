@@ -65,7 +65,15 @@ export default function KycPendingPage() {
                         : 'warning'
                   }
                 >
-                  {kyc.status.replace(/_/g, ' ').toUpperCase()}
+                  {kyc.status === 'approved'
+                    ? 'VERIFICATION APPROVED'
+                    : kyc.status === 'rejected'
+                      ? 'VERIFICATION REJECTED'
+                      : kyc.status === 'resubmission_required'
+                        ? 'RESUBMISSION REQUIRED'
+                        : kyc.status === 'suspended'
+                          ? 'SUSPENDED'
+                          : 'VERIFICATION PENDING'}
                 </StatusBadge>
               )}
             </div>
@@ -87,7 +95,7 @@ export default function KycPendingPage() {
                     kyc.status === 'ai_verification_completed' ||
                     kyc.status === 'official_verification_pending' ||
                     kyc.status === 'manual_review_required') &&
-                    'Your Aadhaar and PAN documents are encrypted and undergoing AI/ML authenticity & administrator verification. Free trial and paid downloads unlock automatically upon approval.'}
+                    'Your identity documents have been submitted successfully and are awaiting verification.'}
                   {kyc.status === 'approved' &&
                     'Your identity has been verified and approved. Download access is enabled for your active 14-day Free Trial or paid subscription.'}
                   {kyc.status === 'resubmission_required' &&
@@ -97,13 +105,6 @@ export default function KycPendingPage() {
                   {kyc.status === 'suspended' &&
                     'Your account has been suspended by an administrator. Downloads are disabled.'}
                 </p>
-
-                {kyc.ai_explanation && (
-                  <div className="rounded-lg border border-surface-border bg-white p-3 text-xs text-ink-muted">
-                    <span className="font-semibold text-navy">Verification Summary: </span>
-                    {kyc.ai_explanation}
-                  </div>
-                )}
 
                 <div className="grid gap-3 rounded-lg border border-surface-border bg-surface-muted p-4 text-xs sm:grid-cols-2">
                   <div>

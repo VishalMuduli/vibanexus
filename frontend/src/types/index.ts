@@ -999,3 +999,55 @@ export interface StorageSummaryResponse {
   unverified_files: number;
   storage_provider: string;
 }
+
+export interface UploadCategoryConfig {
+  category: string;
+  label: string;
+  max_size_mb: number;
+  allowed_extensions: string[];
+  allowed_mime_types: string[];
+  max_files: number;
+  enabled: boolean;
+}
+
+export interface UploadSettingsConfig {
+  categories: Record<string, UploadCategoryConfig>;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export type PopupCategory =
+  | 'identity_document_upload'
+  | 'identity_verification_info'
+  | 'subscription_offers'
+  | 'payment_notifications'
+  | 'website_announcements'
+  | 'maintenance_notifications'
+  | 'important_customer_notices';
+
+export type PopupDisplayPosition = 'center' | 'top_banner' | 'bottom_right';
+export type PopupAppearance = 'standard' | 'highlight' | 'warning' | 'minimal';
+export type PopupFrequency = 'once_per_session' | 'once_per_day' | 'always' | 'once_ever';
+export type PopupAudience = 'all' | 'authenticated' | 'unverified_kyc' | 'free_users' | 'paid_users';
+
+export interface PopupRecord {
+  popup_id: string;
+  category: PopupCategory;
+  title: string;
+  description: string;
+  content: string;
+  banner_url?: string | null;
+  display_position: PopupDisplayPosition;
+  appearance: PopupAppearance;
+  start_date?: string | null;
+  end_date?: string | null;
+  display_frequency: PopupFrequency;
+  target_audience: PopupAudience;
+  priority: number;
+  enabled: boolean;
+  published: boolean;
+  is_mandatory: boolean;
+  created_at: string;
+  updated_at: string;
+  updated_by?: string | null;
+}

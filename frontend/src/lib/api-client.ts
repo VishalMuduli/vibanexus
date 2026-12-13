@@ -27,7 +27,14 @@ import type {
   GISDatasetRecord,
   GISImportResult,
   GISInspectionResult,
+  PopupCategory,
+  PopupDisplayPosition,
+  PopupAppearance,
+  PopupFrequency,
+  PopupAudience,
+  PopupRecord,
   ResourceSource,
+  UploadSettingsConfig,
   KycProfileRecord,
   MapExportRecord,
   PaymentTransactionRecord,
@@ -256,6 +263,76 @@ export const apiClient = {
 
   listCategories: (activeOnly = true) =>
     request<ResourceCategoryItem[]>(`/categories?active_only=${activeOnly}`),
+
+  uploadConfig: {
+    getPublic: () => request<UploadSettingsConfig>('/upload-config'),
+    adminGet: (token?: string) => request<UploadSettingsConfig>('/admin/upload-config', { token }),
+    adminUpdate: (payload: UploadSettingsConfig, token?: string) =>
+      request<UploadSettingsConfig>('/admin/upload-config', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+  },
+
+  popups: {
+    getActive: (token?: string) => request<PopupRecord[]>('/popups/active', { token }),
+    adminList: (token?: string) => request<PopupRecord[]>('/admin/popups', { token }),
+    adminCreate: (
+      payload: {
+        category: PopupCategory;
+        title: string;
+        description?: string;
+        content?: string;
+        banner_url?: string | null;
+        display_position?: PopupDisplayPosition;
+        appearance?: PopupAppearance;
+        start_date?: string | null;
+        end_date?: string | null;
+        display_frequency?: PopupFrequency;
+        target_audience?: PopupAudience;
+        priority?: number;
+        enabled?: boolean;
+        published?: boolean;
+      },
+      token?: string
+    ) =>
+      request<PopupRecord>('/admin/popups', {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    adminUpdate: (popupId: string, payload: Partial<PopupRecord>, token?: string) =>
+      request<PopupRecord>(`/admin/popups/${encodeURIComponent(popupId)}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    adminPublish: (popupId: string, token?: string) =>
+      request<PopupRecord>(`/admin/popups/${encodeURIComponent(popupId)}/publish`, {
+        method: 'POST',
+        token,
+      }),
+    adminUnpublish: (popupId: string, token?: string) =>
+      request<PopupRecord>(`/admin/popups/${encodeURIComponent(popupId)}/unpublish`, {
+        method: 'POST',
+        token,
+      }),
+    adminDelete: (popupId: string, token?: string) =>
+      request<void>(`/admin/popups/${encodeURIComponent(popupId)}`, {
+        method: 'DELETE',
+        token,
+      }),
+    adminUploadBanner: async (file: File, token?: string): Promise<{ banner_url: string }> => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return request<{ banner_url: string }>('/admin/popups/upload-banner', {
+        method: 'POST',
+        token,
+        body: fd,
+      });
+    },
+  },
 
   listSources: (_activeOnly = false): Promise<ResourceSource[]> => Promise.resolve([]),
 

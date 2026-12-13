@@ -73,9 +73,12 @@ class SecurityAndPerformanceService:
     # Security Settings, Events & Alerts
     # ------------------------------------------------------------------
     def get_security_settings(self) -> SecuritySettingsConfig:
-        doc = firebase_service.get_document(SEC_SETTINGS_COL, "default")
-        if doc:
-            return SecuritySettingsConfig(**doc)
+        try:
+            doc = firebase_service.get_document(SEC_SETTINGS_COL, "default")
+            if doc:
+                return SecuritySettingsConfig(**doc)
+        except Exception:
+            pass
         return SecuritySettingsConfig()
 
     def update_security_settings(self, payload: SecuritySettingsConfig, actor_uid: str) -> SecuritySettingsConfig:
