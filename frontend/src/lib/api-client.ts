@@ -198,8 +198,9 @@ async function request<T>(
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const err = data?.error;
+      const detail = typeof data?.detail === 'string' ? data.detail : undefined;
       throw new ApiClientError(
-        err?.message || `Request failed with status ${response.status}`,
+        err?.message || detail || `Request failed with status ${response.status}`,
         err?.code || 'HTTP_ERROR',
         response.status,
         err?.details
