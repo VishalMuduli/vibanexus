@@ -51,6 +51,11 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    // Private KYC documents: never directly accessible from client SDKs (backend Admin SDK only)
+    match /private-kyc/{allPaths=**} {
+      allow read, write: if false;
+    }
+
     // Admin staging uploads
     match /staging_uploads/{allPaths=**} {
       allow read, write: if isAdmin() && isSafeSize(100) && isNotExecutable();

@@ -1,6 +1,9 @@
 import json
 import os
 from datetime import datetime
+from pathlib import Path
+import tempfile
+import threading
 from typing import Any, Dict, List, Optional
 from app.core.config import get_settings
 from app.core.exceptions import AppException
@@ -38,6 +41,11 @@ class InMemoryCollection:
         return [dict(v) for v in self._docs.values()]
 
 
+_LOCAL_DB_LOCK = threading.Lock()
+_LOCAL_DB_PATH = Path(__file__).resolve().parents[2] / "storage_vault" / "local_db.json"
+_LOCAL_TMP_DB_PATH = Path(tempfile.gettempdir()) / "viba_local_db.json"
+
+
 class FirebaseService:
     def __init__(self) -> None:
         self._initialized = False
@@ -45,6 +53,41 @@ class FirebaseService:
         self._db = None
         self._bucket = None
         self._memory_collections: Dict[str, InMemoryCollection] = {}
+        self._local_loaded = False
+
+    def _is_test_run(self) -> bool:
+        return bool(os.getenv("PYTEST_CURRENT_TEST"))
+
+    def _load_local_db(self) -> None:
+        if self._local_loaded or self._is_test_run():
+            return
+        self._local_loaded = True
+        for path in (_LOCAL_DB_PATH, _LOCAL_TMP_DB_PATH):
+            if path.exists():
+                try:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        for col_name, docs in raw.items():
+                            if isinstance(docs, dict):
+                                col = InMemoryCollection()
+                                col._docs = {str(k): dict(v) for k, v in docs.items() if isinstance(v, dict)}
+                                self._memory_collections[str(col_name)] = col
+                    return
+                except Exception:
+                    continue
+
+    def _save_local_db(self) -> None:
+        if self._is_test_run():
+            return
+        payload = {name: col._docs for name, col in self._memory_collections.items()}
+        with _LOCAL_DB_LOCK:
+            for path in (_LOCAL_DB_PATH, _LOCAL_TMP_DB_PATH):
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(payload, default=str), encoding="utf-8")
+                    return
+                except OSError:
+                    continue
 
     @property
     def is_initialized(self) -> bool:
@@ -109,6 +152,7 @@ class FirebaseService:
             self._bucket = None
 
     def _mem(self, collection_name: str) -> InMemoryCollection:
+        self._load_local_db()
         if collection_name not in self._memory_collections:
             self._memory_collections[collection_name] = InMemoryCollection()
         return self._memory_collections[collection_name]
@@ -152,6 +196,7 @@ class FirebaseService:
                 )
         else:
             self._mem(collection).set(doc_id, data)
+            self._save_local_db()
 
     def delete_document(self, collection: str, doc_id: str) -> bool:
         if self._db is not None:
@@ -168,7 +213,10 @@ class FirebaseService:
                     message="Unable to delete from the database right now. Please try again.",
                     status_code=503,
                 )
-        return self._mem(collection).delete(doc_id)
+        deleted = self._mem(collection).delete(doc_id)
+        if deleted:
+            self._save_local_db()
+        return deleted
 
     def list_documents(self, collection: str) -> List[Dict[str, Any]]:
         if self._db is not None:

@@ -323,6 +323,7 @@ class SubscriptionService:
         retention_expires = (_now_utc() + timedelta(days=retention_days)).isoformat()
         kyc_id = existing_own.get("kyc_id") if existing_own else f"kyc_{uuid4().hex[:12]}"
         doc = {
+            **dict(existing_own or {}),
             "kyc_id": kyc_id,
             "user_id": user_id,
             "full_name": payload.full_name.strip(),
@@ -336,7 +337,11 @@ class SubscriptionService:
             "date_of_birth": payload.date_of_birth.strip() if payload.date_of_birth else (existing_own.get("date_of_birth") if existing_own else None),
             "aadhaar_fingerprint": aadhaar_fp,
             "pan_fingerprint": pan_fp,
-            "status": KycStatus.PROCESSING.value,
+            "status": (
+                existing_own.get("status", KycStatus.PROCESSING.value)
+                if existing_own and existing_own.get("status") not in (KycStatus.REJECTED.value, KycStatus.RESUBMISSION_REQUIRED.value)
+                else KycStatus.PROCESSING.value
+            ),
             "aadhaar_front_uploaded": bool(existing_own and existing_own.get("aadhaar_front_uploaded")),
             "aadhaar_back_uploaded": bool(existing_own and existing_own.get("aadhaar_back_uploaded")),
             "pan_card_uploaded": bool(existing_own and existing_own.get("pan_card_uploaded")),
@@ -346,9 +351,6 @@ class SubscriptionService:
             "consent_accepted": True,
             "third_party_ai_consent": bool(payload.third_party_ai_consent),
             "consent_timestamp": now,
-            "rejection_remarks": None,
-            "reviewed_by": None,
-            "reviewed_at": None,
             "submitted_at": existing_own.get("submitted_at") if existing_own else now,
             "updated_at": now,
             "retention_expires_at": retention_expires,
@@ -638,7 +640,9 @@ class SubscriptionService:
         return [self._to_kyc_record(d) for d in docs]
 
     def get_kyc_documents_admin(self, user_id: str) -> List[Dict[str, Any]]:
-        return [d for d in firebase_service.list_documents(KYC_DOCS_COL) if d.get("user_id") == user_id]
+        docs = [d for d in firebase_service.list_documents(KYC_DOCS_COL) if d.get("user_id") == user_id]
+        docs.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
+        return docs
 
     def review_kyc(self, user_id: str, req: KycReviewRequest, admin_uid: str) -> KycProfileRecord:
         doc = firebase_service.get_document(KYC_COL, user_id)
@@ -680,6 +684,7 @@ class SubscriptionService:
             admin_uid=admin_uid,
         )
         self._audit(admin_uid, f"kyc_{decision}", user_id, req.remarks or decision)
+        self._sync_user_kyc_status(user_id, decision)
         self._notify(user_id, f"Your KYC status has been updated to: {decision.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
 
@@ -734,7 +739,16 @@ class SubscriptionService:
             admin_uid=admin_uid,
         )
         self._audit(admin_uid, f"kyc_{group}_{dec}", user_id, remarks or f"{group.upper()} {dec}")
+        self._sync_user_kyc_status(user_id, new_status)
+        self._notify(user_id, f"Your {group.upper()} verification status has been updated to: {dec.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
+
+    def _sync_user_kyc_status(self, user_id: str, kyc_status: str) -> None:
+        user_doc = firebase_service.get_document(USERS_COL, user_id)
+        if user_doc:
+            user_doc["kyc_status"] = kyc_status
+            user_doc["updated_at"] = _now_iso()
+            firebase_service.set_document(USERS_COL, user_id, user_doc)
 
     def _set_user_account_status(self, user_id: str, account_status: str) -> None:
         now = _now_iso()
@@ -1439,10 +1453,22 @@ class SubscriptionService:
                     "full_name": full_name,
                     "email": email,
                     "mobile_number": mobile,
+                    "role": u.get("role", "public_user"),
+                    "email_verified": bool(k.get("email_verified") or u.get("email_verified", False)),
+                    "auth_provider": u.get("auth_provider", "password"),
+                    "created_at": u.get("created_at") or k.get("submitted_at"),
+                    "last_login": u.get("last_login"),
                     "kyc_status": k.get("status", KycStatus.NOT_SUBMITTED.value),
                     "account_status": u.get("account_status", "active"),
                     "masked_aadhaar": k.get("aadhaar_masked"),
                     "masked_pan": k.get("pan_masked"),
+                    "aadhaar_front_uploaded": bool(k.get("aadhaar_front_uploaded", False)),
+                    "aadhaar_back_uploaded": bool(k.get("aadhaar_back_uploaded", False)),
+                    "e_aadhaar_uploaded": bool(k.get("e_aadhaar_uploaded", False)),
+                    "pan_card_uploaded": bool(k.get("pan_card_uploaded", False)),
+                    "e_pan_uploaded": bool(k.get("e_pan_uploaded", False)),
+                    "aadhaar_verification_result": k.get("aadhaar_verification_result"),
+                    "pan_verification_result": k.get("pan_verification_result"),
                     "plan_code": latest_sub.get("plan_code") if latest_sub else None,
                     "plan_name": latest_sub.get("plan_name") if latest_sub else "None",
                     "subscription_status": latest_sub.get("status") if latest_sub else "none",

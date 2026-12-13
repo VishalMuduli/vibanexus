@@ -22,6 +22,8 @@ export default function AdminKycVerificationPage() {
   const [historyMap, setHistoryMap] = useState<Record<string, Array<Record<string, unknown>>>>({});
   const [duplicateAlerts, setDuplicateAlerts] = useState<Array<Record<string, unknown>>>([]);
   const [showAlerts, setShowAlerts] = useState(false);
+  const [allCustomers, setAllCustomers] = useState<Array<Record<string, unknown>>>([]);
+  const [showAllCustomers, setShowAllCustomers] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; contentType: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,13 +32,26 @@ export default function AdminKycVerificationPage() {
     setLoading(true);
     setError(null);
     try {
-      setItems(await apiClient.adminKycAndSubs.listKyc(statusFilter || undefined));
+      const token = (await user?.getIdToken()) || undefined;
+      const list = await apiClient.adminKycAndSubs.listKyc(statusFilter || undefined, token);
+      setItems(list);
+      const docEntries = await Promise.all(
+        list.map(async (item) => {
+          try {
+            const docs = await apiClient.adminKycAndSubs.getKycDocs(item.user_id, token);
+            return [item.user_id, docs] as const;
+          } catch {
+            return [item.user_id, []] as const;
+          }
+        })
+      );
+      setSelectedDocs(Object.fromEntries(docEntries));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load KYC requests.');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, user]);
 
   useEffect(() => {
     void load();
@@ -157,6 +172,19 @@ export default function AdminKycVerificationPage() {
     }
   };
 
+  const handleToggleAllCustomers = async () => {
+    const next = !showAllCustomers;
+    setShowAllCustomers(next);
+    if (next) {
+      try {
+        const token = (await user?.getIdToken()) || undefined;
+        setAllCustomers(await apiClient.adminKycAndSubs.listCustomers(undefined, token));
+      } catch (err) {
+        setError(err instanceof ApiClientError ? err.message : 'Unable to load customer database records.');
+      }
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -194,7 +222,68 @@ export default function AdminKycVerificationPage() {
         <Button size="sm" variant="outline" onClick={() => void handleToggleAlerts()}>
           {showAlerts ? 'Hide Duplicate Alerts' : 'Duplicate Identity Alerts'}
         </Button>
+        <Button size="sm" variant="outline" onClick={() => void handleToggleAllCustomers()}>
+          {showAllCustomers ? 'Hide All Customers' : 'All Database Customers'}
+        </Button>
       </Card>
+
+      {showAllCustomers && (
+        <Card className="overflow-x-auto p-4 text-xs">
+          <h2 className="mb-3 text-sm font-semibold text-navy">
+            All Registered Customers in Database ({allCustomers.length})
+          </h2>
+          {allCustomers.length === 0 ? (
+            <p className="text-ink-muted">No customer records found in database.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-surface-border bg-surface-muted text-ink-muted">
+                <tr>
+                  <th className="px-3 py-2">Customer</th>
+                  <th className="px-3 py-2">Contact</th>
+                  <th className="px-3 py-2">Aadhaar / PAN</th>
+                  <th className="px-3 py-2">KYC Status</th>
+                  <th className="px-3 py-2">Subscription &amp; Quota</th>
+                  <th className="px-3 py-2">Account</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-border">
+                {allCustomers.map((c) => (
+                  <tr key={String(c.user_id)}>
+                    <td className="px-3 py-2">
+                      <p className="font-semibold text-navy">{String(c.full_name || '—')}</p>
+                      <p className="font-mono text-[10px] text-ink-muted">{String(c.user_id)}</p>
+                    </td>
+                    <td className="px-3 py-2">
+                      <p>{String(c.email || '—')}</p>
+                      <p className="text-ink-muted">{String(c.mobile_number || '—')}</p>
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px]">
+                      <p>{String(c.masked_aadhaar || '—')}</p>
+                      <p>{String(c.masked_pan || '—')}</p>
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusBadge variant={c.kyc_status === 'approved' ? 'success' : c.kyc_status === 'rejected' || c.kyc_status === 'suspended' ? 'danger' : 'warning'}>
+                        {String(c.kyc_status || 'not_submitted')}
+                      </StatusBadge>
+                    </td>
+                    <td className="px-3 py-2">
+                      <p className="font-medium text-navy">{String(c.plan_name || 'None')}</p>
+                      <p className="text-[11px] text-ink-muted">
+                        Used: {String(c.downloads_used_today ?? 0)} / {String(c.daily_download_limit ?? 0)}
+                      </p>
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusBadge variant={c.account_status === 'active' ? 'teal' : 'danger'}>
+                        {String(c.account_status || 'active')}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
 
       {showAlerts && (
         <Card className="border-amber-200 bg-amber-50/50 p-4 text-xs">
