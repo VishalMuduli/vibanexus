@@ -5,6 +5,7 @@ import hmac
 import io
 from pathlib import Path
 import re
+import tempfile
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
@@ -61,6 +62,7 @@ DOWNLOAD_REQUESTS_COL = "download_requests"
 
 _KYC_LOCAL_VAULT: Dict[str, bytes] = {}
 _KYC_VAULT_DIR = Path(__file__).resolve().parents[2] / "storage_vault" / "kyc"
+_KYC_TMP_VAULT_DIR = Path(tempfile.gettempdir()) / "viba_kyc_vault"
 
 
 def _get_fernet() -> Fernet:
@@ -380,12 +382,26 @@ class SubscriptionService:
         self._validate_and_scan_kyc_bytes(filename, content)
 
         # Run AI/ML Document Authenticity, OCR, Quality & Forensics Analysis (never consumes download credits)
-        report = document_verification_engine.analyze_document(
-            doc_type=doc_type,
-            filename=filename,
-            content=content,
-            pdf_password=pdf_password,
-        )
+        try:
+            report = document_verification_engine.analyze_document(
+                doc_type=doc_type,
+                filename=filename,
+                content=content,
+                pdf_password=pdf_password,
+            )
+        except Exception:
+            report = DocumentForensicsReport(
+                doc_type=doc_type,
+                detected_class=doc_type,
+                class_confidence=0.0,
+                ocr_status="error",
+                ocr_confidence=0.0,
+                quality_passed=True,
+                layout_valid=True,
+                file_sha256=hashlib.sha256(content).hexdigest(),
+                risk_indicators=["analysis_fallback_manual_review"],
+                analyzed_at=_now_iso(),
+            )
 
         # Duplicate document detection across other users (SHA-256 & perceptual dHash)
         dup_users: List[str] = []
@@ -397,8 +413,12 @@ class SubscriptionService:
             other_dhash = existing_doc.get("perceptual_dhash")
             if other_sha and other_sha == report.file_sha256:
                 dup_users.append(str(other_uid))
-            elif report.perceptual_dhash and other_dhash and hamming_distance_hex(report.perceptual_dhash, other_dhash) <= 6:
-                dup_users.append(str(other_uid))
+            elif report.perceptual_dhash and other_dhash:
+                try:
+                    if hamming_distance_hex(report.perceptual_dhash, other_dhash) <= 6:
+                        dup_users.append(str(other_uid))
+                except Exception:
+                    pass
         if dup_users:
             dup_users = list(dict.fromkeys(dup_users))
             report.duplicate_doc_detected = True
@@ -429,9 +449,14 @@ class SubscriptionService:
         )
         if not uploaded_url:
             _KYC_LOCAL_VAULT[storage_path] = encrypted_bytes
-            vault_file = _KYC_VAULT_DIR / user_id / Path(storage_path).name
-            vault_file.parent.mkdir(parents=True, exist_ok=True)
-            vault_file.write_bytes(encrypted_bytes)
+            for base_dir in (_KYC_VAULT_DIR, _KYC_TMP_VAULT_DIR):
+                try:
+                    vault_file = base_dir / user_id / Path(storage_path).name
+                    vault_file.parent.mkdir(parents=True, exist_ok=True)
+                    vault_file.write_bytes(encrypted_bytes)
+                    break
+                except OSError:
+                    continue
 
         doc_key = f"{user_id}:{doc_type}"
         firebase_service.set_document(
@@ -576,7 +601,9 @@ class SubscriptionService:
                     detail="Document failed security malware/script scan.",
                 )
 
-    def get_kyc_document_bytes_admin(self, user_id: str, doc_type: str) -> Tuple[bytes, str, str]:
+    def get_kyc_document_bytes_admin(
+        self, user_id: str, doc_type: str, admin_uid: Optional[str] = None
+    ) -> Tuple[bytes, str, str]:
         doc_key = f"{user_id}:{doc_type}"
         meta = firebase_service.get_document(KYC_DOCS_COL, doc_key)
         if not meta:
@@ -586,13 +613,17 @@ class SubscriptionService:
         if raw is None:
             raw = _KYC_LOCAL_VAULT.get(storage_path)
         if raw is None:
-            vault_file = _KYC_VAULT_DIR / user_id / Path(storage_path).name
-            if vault_file.exists():
-                raw = vault_file.read_bytes()
+            for base_dir in (_KYC_VAULT_DIR, _KYC_TMP_VAULT_DIR):
+                vault_file = base_dir / user_id / Path(storage_path).name
+                if vault_file.exists():
+                    raw = vault_file.read_bytes()
+                    break
         if raw is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Encrypted KYC document bytes unavailable.")
         if meta.get("encrypted"):
             raw = _get_fernet().decrypt(raw)
+        if admin_uid:
+            self._audit(admin_uid, f"view_kyc_document:{doc_type}", user_id, f"Admin viewed {doc_type} document.")
         return raw, str(meta.get("content_type", "application/octet-stream")), str(meta.get("filename", f"{doc_type}.bin"))
 
     def get_kyc(self, user_id: str) -> Optional[KycProfileRecord]:
@@ -634,6 +665,9 @@ class SubscriptionService:
             self._set_user_account_status(user_id, "suspended")
             self._suspend_active_subscriptions(user_id)
         elif decision == KycStatus.APPROVED.value:
+            doc["aadhaar_verification_result"] = "approved"
+            doc["pan_verification_result"] = "approved"
+            firebase_service.set_document(KYC_COL, user_id, doc)
             self._set_user_account_status(user_id, "active")
 
         self._log_admin_verification(
@@ -647,6 +681,59 @@ class SubscriptionService:
         )
         self._audit(admin_uid, f"kyc_{decision}", user_id, req.remarks or decision)
         self._notify(user_id, f"Your KYC status has been updated to: {decision.replace('_', ' ').title()}.")
+        return self._to_kyc_record(doc)
+
+    def verify_kyc_document_group(
+        self,
+        user_id: str,
+        doc_group: str,
+        decision: str,
+        remarks: Optional[str],
+        admin_uid: str,
+    ) -> KycProfileRecord:
+        doc = firebase_service.get_document(KYC_COL, user_id)
+        if not doc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC profile not found.")
+        group = doc_group.strip().lower()
+        if group not in ("aadhaar", "pan"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="doc_group must be 'aadhaar' or 'pan'.")
+        dec = decision.strip().lower()
+        if dec not in ("approved", "rejected", "resubmission_required"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid document verification decision.")
+
+        previous_status = str(doc.get("status", KycStatus.PENDING_VERIFICATION.value))
+        now = _now_iso()
+        field = "aadhaar_verification_result" if group == "aadhaar" else "pan_verification_result"
+        doc[field] = dec
+        doc["reviewed_by"] = admin_uid
+        doc["reviewed_at"] = now
+        doc["updated_at"] = now
+        if remarks:
+            doc["rejection_remarks"] = remarks
+
+        aadhaar_res = str(doc.get("aadhaar_verification_result") or "").lower()
+        pan_res = str(doc.get("pan_verification_result") or "").lower()
+        if dec in ("rejected", "resubmission_required"):
+            doc["status"] = dec
+        elif aadhaar_res == "approved" and pan_res == "approved":
+            doc["status"] = KycStatus.APPROVED.value
+            self._set_user_account_status(user_id, "active")
+            firebase_service.set_document(KYC_COL, user_id, doc)
+        else:
+            doc["status"] = KycStatus.MANUAL_REVIEW_REQUIRED.value
+
+        firebase_service.set_document(KYC_COL, user_id, doc)
+        new_status = str(doc["status"])
+        self._log_admin_verification(
+            user_id=user_id,
+            kyc_id=str(doc.get("kyc_id", "")),
+            previous_status=previous_status,
+            new_status=new_status,
+            decision=f"{group}_{dec}",
+            remarks=remarks or f"{group.upper()} {dec}",
+            admin_uid=admin_uid,
+        )
+        self._audit(admin_uid, f"kyc_{group}_{dec}", user_id, remarks or f"{group.upper()} {dec}")
         return self._to_kyc_record(doc)
 
     def _set_user_account_status(self, user_id: str, account_status: str) -> None:

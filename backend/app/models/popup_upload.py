@@ -17,7 +17,7 @@ class UploadCategoryKey(str, Enum):
 class UploadCategoryConfig(BaseModel):
     category: str
     label: str
-    max_size_mb: float = Field(gt=0, le=25)
+    max_size_mb: float = Field(gt=0, le=3)
     allowed_extensions: List[str] = Field(default_factory=lambda: ["pdf", "jpg", "jpeg", "png"])
     allowed_mime_types: List[str] = Field(
         default_factory=lambda: ["application/pdf", "image/jpeg", "image/png"]

@@ -217,9 +217,13 @@ class FirebaseService:
     def upload_bytes(self, destination_path: str, data: bytes, content_type: str) -> Optional[str]:
         if self._bucket is None:
             return None
-        blob = self._bucket.blob(destination_path)
-        blob.upload_from_string(data, content_type=content_type)
-        return blob.public_url
+        try:
+            blob = self._bucket.blob(destination_path)
+            blob.upload_from_string(data, content_type=content_type)
+            return f"gs://{self._bucket.name}/{destination_path}"
+        except Exception as exc:
+            logger.warning("Firebase Storage upload failed for %s (%s); falling back to vault.", destination_path, exc)
+            return None
 
     def storage_object_info(self, storage_path: str) -> Optional[Dict[str, Any]]:
         """Check whether an object genuinely exists in Firebase Storage. Returns None if bucket is unconfigured."""

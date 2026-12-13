@@ -14,9 +14,11 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 export default function AdminKycVerificationPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<KycProfileRecord[]>([]);
-  const [statusFilter, setStatusFilter] = useState('manual_review_required');
+  const [statusFilter, setStatusFilter] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [selectedDocs, setSelectedDocs] = useState<Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string }>>>({});
+  const [selectedDocs, setSelectedDocs] = useState<
+    Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string; uploaded_at?: string }>>
+  >({});
   const [historyMap, setHistoryMap] = useState<Record<string, Array<Record<string, unknown>>>>({});
   const [duplicateAlerts, setDuplicateAlerts] = useState<Array<Record<string, unknown>>>([]);
   const [showAlerts, setShowAlerts] = useState(false);
@@ -66,6 +68,29 @@ export default function AdminKycVerificationPage() {
       setPreviewDoc({ title: `${docType.replace(/_/g, ' ').toUpperCase()} — ${filename}`, url: objUrl, contentType: blob.type });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to view KYC document.');
+    }
+  };
+
+  const handleVerifyDocGroup = async (
+    userId: string,
+    docGroup: 'aadhaar' | 'pan',
+    decision: 'approved' | 'rejected' | 'resubmission_required'
+  ) => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.verifyDocGroup(
+        userId,
+        docGroup,
+        {
+          decision,
+          remarks: remarks.trim() || `${docGroup.toUpperCase()} ${decision.replace(/_/g, ' ')}`,
+        },
+        token
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to process document verification.');
     }
   };
 
@@ -301,8 +326,14 @@ export default function AdminKycVerificationPage() {
                   <Button size="sm" variant="outline" onClick={() => void handleViewHistory(k.user_id)}>
                     History
                   </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleVerifyDocGroup(k.user_id, 'aadhaar', 'approved')}>
+                    Approve Aadhaar
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleVerifyDocGroup(k.user_id, 'pan', 'approved')}>
+                    Approve PAN
+                  </Button>
                   <Button size="sm" onClick={() => void handleDecision(k.user_id, 'approved')}>
-                    Approve
+                    Approve Complete KYC
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'resubmission_required')}>
                     Request Resubmit
@@ -353,7 +384,7 @@ export default function AdminKycVerificationPage() {
                           variant="outline"
                           onClick={() => void handleViewEncryptedDoc(k.user_id, d.doc_type, d.filename)}
                         >
-                          View {d.doc_type.replace(/_/g, ' ')} ({d.filename})
+                          View {d.doc_type.replace(/_/g, ' ')} ({d.filename} · {(d.size_bytes / 1024).toFixed(0)} KB{d.uploaded_at ? ` · ${String(d.uploaded_at).slice(0, 10)}` : ''})
                         </Button>
                       ))}
                     </div>

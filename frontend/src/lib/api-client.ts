@@ -1130,6 +1130,17 @@ export const apiClient = {
         token,
         body: JSON.stringify(payload),
       }),
+    verifyDocGroup: (
+      userId: string,
+      docGroup: 'aadhaar' | 'pan',
+      payload: { decision: string; remarks?: string },
+      token?: string
+    ) =>
+      request<KycProfileRecord>(`/admin/kyc/${userId}/verify-document/${docGroup}`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
     reEvaluateKyc: (userId: string, token?: string) =>
       request<KycProfileRecord>(`/admin/kyc/${userId}/re-evaluate`, {
         method: 'POST',

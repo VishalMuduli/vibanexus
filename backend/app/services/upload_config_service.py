@@ -23,7 +23,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "aadhaar_front": UploadCategoryConfig(
             category="aadhaar_front",
             label="Aadhaar Front Image",
-            max_size_mb=5.0,
+            max_size_mb=3.0,
             allowed_extensions=["jpg", "jpeg", "png", "pdf"],
             allowed_mime_types=["image/jpeg", "image/png", "application/pdf"],
             max_files=1,
@@ -32,7 +32,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "aadhaar_back": UploadCategoryConfig(
             category="aadhaar_back",
             label="Aadhaar Back Image",
-            max_size_mb=5.0,
+            max_size_mb=3.0,
             allowed_extensions=["jpg", "jpeg", "png", "pdf"],
             allowed_mime_types=["image/jpeg", "image/png", "application/pdf"],
             max_files=1,
@@ -41,7 +41,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "pan_card": UploadCategoryConfig(
             category="pan_card",
             label="PAN Card Image",
-            max_size_mb=5.0,
+            max_size_mb=3.0,
             allowed_extensions=["jpg", "jpeg", "png", "pdf"],
             allowed_mime_types=["image/jpeg", "image/png", "application/pdf"],
             max_files=1,
@@ -50,7 +50,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "e_aadhaar": UploadCategoryConfig(
             category="e_aadhaar",
             label="Aadhaar PDF",
-            max_size_mb=10.0,
+            max_size_mb=3.0,
             allowed_extensions=["pdf", "jpg", "jpeg", "png"],
             allowed_mime_types=["application/pdf", "image/jpeg", "image/png"],
             max_files=1,
@@ -59,7 +59,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "e_pan": UploadCategoryConfig(
             category="e_pan",
             label="PAN PDF",
-            max_size_mb=10.0,
+            max_size_mb=3.0,
             allowed_extensions=["pdf", "jpg", "jpeg", "png"],
             allowed_mime_types=["application/pdf", "image/jpeg", "image/png"],
             max_files=1,
@@ -68,7 +68,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "other_identity": UploadCategoryConfig(
             category="other_identity",
             label="Other Identity Documents",
-            max_size_mb=5.0,
+            max_size_mb=3.0,
             allowed_extensions=["pdf", "jpg", "jpeg", "png"],
             allowed_mime_types=["application/pdf", "image/jpeg", "image/png"],
             max_files=2,
@@ -77,7 +77,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "photo": UploadCategoryConfig(
             category="photo",
             label="Profile Photo",
-            max_size_mb=2.0,
+            max_size_mb=3.0,
             allowed_extensions=["jpg", "jpeg", "png"],
             allowed_mime_types=["image/jpeg", "image/png"],
             max_files=1,
@@ -86,7 +86,7 @@ def default_upload_categories() -> Dict[str, UploadCategoryConfig]:
         "general": UploadCategoryConfig(
             category="general",
             label="General Customer Documents",
-            max_size_mb=10.0,
+            max_size_mb=3.0,
             allowed_extensions=["pdf", "jpg", "jpeg", "png"],
             allowed_mime_types=["application/pdf", "image/jpeg", "image/png"],
             max_files=5,
@@ -203,11 +203,12 @@ class UploadConfigService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Unsupported MIME type '{ct}' for {cat.label}.",
                 )
-        max_bytes = int(cat.max_size_mb * 1024 * 1024)
+        max_bytes = min(int(cat.max_size_mb * 1024 * 1024), 3 * 1024 * 1024)
         if not content or len(content) > max_bytes:
+            effective_mb = min(cat.max_size_mb, 3.0)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"{cat.label} exceeds the maximum allowed size of {cat.max_size_mb:g} MB.",
+                detail=f"{cat.label} exceeds the maximum allowed size of {effective_mb:g} MB.",
             )
         return cat
 

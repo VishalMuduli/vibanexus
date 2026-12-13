@@ -100,7 +100,7 @@ export default function AdminUploadSettingsPage() {
                     <input
                       type="number"
                       min={0.5}
-                      max={25}
+                      max={3}
                       step={0.5}
                       value={cat.max_size_mb}
                       onChange={(e) => updateCat(key, { max_size_mb: Number(e.target.value) })}

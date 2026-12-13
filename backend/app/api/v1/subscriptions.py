@@ -158,8 +158,14 @@ def admin_get_kyc_documents(user_id: str) -> List[Dict[str, Any]]:
 
 
 @admin_router.get("/kyc/{user_id}/documents/{doc_type}/file")
-def admin_download_kyc_document(user_id: str, doc_type: str):
-    raw, content_type, filename = subscription_service.get_kyc_document_bytes_admin(user_id, doc_type)
+def admin_download_kyc_document(
+    user_id: str,
+    doc_type: str,
+    actor: Dict[str, Any] = Depends(require_admin),
+):
+    raw, content_type, filename = subscription_service.get_kyc_document_bytes_admin(
+        user_id, doc_type, admin_uid=actor["uid"]
+    )
     return Response(
         content=raw,
         media_type=content_type,
@@ -177,6 +183,22 @@ def admin_review_kyc(
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> KycProfileRecord:
     return subscription_service.review_kyc(user_id, payload, actor["uid"])
+
+
+@admin_router.post("/kyc/{user_id}/verify-document/{doc_group}", response_model=KycProfileRecord)
+def admin_verify_kyc_document_group(
+    user_id: str,
+    doc_group: str,
+    payload: KycReviewRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> KycProfileRecord:
+    return subscription_service.verify_kyc_document_group(
+        user_id=user_id,
+        doc_group=doc_group,
+        decision=payload.decision,
+        remarks=payload.remarks,
+        admin_uid=actor["uid"],
+    )
 
 
 @admin_router.post("/kyc/{user_id}/re-evaluate", response_model=KycProfileRecord)

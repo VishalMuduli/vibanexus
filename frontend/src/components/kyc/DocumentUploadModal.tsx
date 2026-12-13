@@ -76,9 +76,9 @@ export function DocumentUploadModal({
           ? 'e_aadhaar'
           : slot;
     const cfg = uploadConfig?.categories?.[catKey];
-    const imageMaxMb = uploadConfig?.categories?.[slot]?.max_size_mb ?? 5;
-    const pdfMaxMb = uploadConfig?.categories?.[slot === 'pan_card' ? 'e_pan' : 'e_aadhaar']?.max_size_mb ?? 10;
-    const activeMaxMb = cfg?.max_size_mb ?? (isPdf ? pdfMaxMb : imageMaxMb);
+    const imageMaxMb = Math.min(uploadConfig?.categories?.[slot]?.max_size_mb ?? 3, 3);
+    const pdfMaxMb = Math.min(uploadConfig?.categories?.[slot === 'pan_card' ? 'e_pan' : 'e_aadhaar']?.max_size_mb ?? 3, 3);
+    const activeMaxMb = Math.min(cfg?.max_size_mb ?? (isPdf ? pdfMaxMb : imageMaxMb), 3);
     const allowedExts = cfg?.allowed_extensions ?? ['pdf', 'jpg', 'jpeg', 'png'];
     return { imageMaxMb, pdfMaxMb, activeMaxMb, allowedExts, enabled: cfg?.enabled ?? true };
   };
@@ -253,7 +253,7 @@ export function DocumentUploadModal({
                     <div>
                       <p className="font-semibold text-navy">{slot.title}</p>
                       <p className="text-[11px] text-ink-muted">
-                        Formats: {slot.subtitle} · Max size: {imageMaxMb} MB (Image) / {pdfMaxMb} MB (PDF)
+                        Formats: {slot.subtitle} · Maximum file size: {imageMaxMb} MB
                       </p>
                     </div>
                     {slot.alreadyUploaded && !item && (
