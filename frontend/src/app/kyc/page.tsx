@@ -21,10 +21,8 @@ export default function KycVerificationPage() {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [pdfPassword, setPdfPassword] = useState('');
   const [otp, setOtp] = useState('');
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [mobileVerified, setMobileVerified] = useState(false);
   const [emailOtp, setEmailOtp] = useState('');
-  const [devEmailOtpHint, setDevEmailOtpHint] = useState<string | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(true);
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
@@ -56,8 +54,7 @@ export default function KycVerificationPage() {
     setError(null);
     setMsg(null);
     try {
-      const res = await apiClient.kyc.sendOtp(mobileNumber);
-      setDevOtpHint(res.dev_otp || null);
+      await apiClient.kyc.sendOtp(mobileNumber);
       setMsg('Mobile OTP sent.');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to send OTP. Sign in first.');
@@ -79,8 +76,7 @@ export default function KycVerificationPage() {
     setError(null);
     setMsg(null);
     try {
-      const res = await apiClient.kyc.sendEmailOtp(email);
-      setDevEmailOtpHint(res.dev_otp || null);
+      await apiClient.kyc.sendEmailOtp(email);
       setMsg('Email OTP sent.');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to send Email OTP. Sign in first.');
@@ -231,7 +227,6 @@ export default function KycVerificationPage() {
                   Send Email OTP
                 </Button>
               </div>
-              {devEmailOtpHint && <p className="mt-1 font-mono text-[11px] text-teal">Dev Email OTP: {devEmailOtpHint}</p>}
             </div>
             <div>
               <label className="mb-1 block font-medium text-navy">Verify Email OTP</label>
@@ -263,7 +258,6 @@ export default function KycVerificationPage() {
                   Send OTP
                 </Button>
               </div>
-              {devOtpHint && <p className="mt-1 font-mono text-[11px] text-teal">Dev OTP: {devOtpHint}</p>}
             </div>
             <div>
               <label className="mb-1 block font-medium text-navy">Verify Mobile OTP</label>

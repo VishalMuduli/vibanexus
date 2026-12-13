@@ -22,7 +22,7 @@ export default function AdminVerifyPage() {
   }, []);
 
   const handleVerify = async (id: string) => {
-    const res = await apiClient.admin.verifyResource(id, 'dev-admin-token');
+    const res = await apiClient.admin.verifyResource(id);
     setLastResult(res);
     load();
   };

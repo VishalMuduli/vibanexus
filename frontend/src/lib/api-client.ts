@@ -1068,7 +1068,7 @@ export const apiClient = {
 
   kyc: {
     sendOtp: (mobileNumber: string, token?: string) =>
-      request<{ mobile_number: string; otp_sent: boolean; dev_otp?: string | null }>(
+      request<{ mobile_number: string; otp_sent: boolean }>(
         `/kyc/send-otp?mobile_number=${encodeURIComponent(mobileNumber)}`,
         { method: 'POST', token }
       ),
@@ -1078,7 +1078,7 @@ export const apiClient = {
         token,
       }),
     sendEmailOtp: (email: string, token?: string) =>
-      request<{ email: string; otp_sent: boolean; dev_otp?: string | null }>(
+      request<{ email: string; otp_sent: boolean }>(
         `/kyc/send-email-otp?email=${encodeURIComponent(email)}`,
         { method: 'POST', token }
       ),

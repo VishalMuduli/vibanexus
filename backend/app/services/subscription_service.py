@@ -236,13 +236,13 @@ class SubscriptionService:
         digits = re.sub(r"\D", "", mobile_number)
         if len(digits) < 10:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid 10-digit mobile number required.")
-        otp = "482910" if get_settings().environment == "development" else str(int(uuid4().int % 900000) + 100000)
+        otp = str(int(uuid4().int % 900000) + 100000)
         firebase_service.set_document(
             OTP_COL,
             user_id,
             {"user_id": user_id, "mobile_number": digits[-10:], "otp": otp, "verified": False, "created_at": _now_iso()},
         )
-        return {"mobile_number": digits[-10:], "otp_sent": True, "dev_otp": otp if get_settings().environment == "development" else None}
+        return {"mobile_number": digits[-10:], "otp_sent": True}
 
     def verify_mobile_otp(self, user_id: str, otp: str) -> Dict[str, Any]:
         rec = firebase_service.get_document(OTP_COL, user_id)
@@ -260,13 +260,13 @@ class SubscriptionService:
         clean = email.strip().lower()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email address required.")
-        otp = "482910" if get_settings().environment == "development" else str(int(uuid4().int % 900000) + 100000)
+        otp = str(int(uuid4().int % 900000) + 100000)
         firebase_service.set_document(
             EMAIL_OTP_COL,
             user_id,
             {"user_id": user_id, "email": clean, "otp": otp, "verified": False, "created_at": _now_iso()},
         )
-        return {"email": clean, "otp_sent": True, "dev_otp": otp if get_settings().environment == "development" else None}
+        return {"email": clean, "otp_sent": True}
 
     def verify_email_otp(self, user_id: str, otp: str) -> Dict[str, Any]:
         rec = firebase_service.get_document(EMAIL_OTP_COL, user_id)
