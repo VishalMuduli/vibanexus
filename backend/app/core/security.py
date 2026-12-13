@@ -81,12 +81,19 @@ async def require_authenticated_user(
     return user
 
 
+def is_admin_user(user: Optional[Dict[str, Any]]) -> bool:
+    """Return True when the authenticated user has admin or super_admin privileges."""
+    if not user:
+        return False
+    role = str(user.get("role") or "").strip().lower()
+    return bool(user.get("admin") or user.get("super_admin") or role in ("admin", "super_admin"))
+
+
 async def require_admin(
     user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Ensure the authenticated Firebase user has admin or super_admin privileges."""
-    role = user.get("role", "public_user")
-    if not (user.get("admin", False) or role in ("admin", "super_admin")):
+    if not is_admin_user(user):
         raise ForbiddenError("Administrator role is required for this operation.")
     return user
 

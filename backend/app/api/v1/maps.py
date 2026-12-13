@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 from app.core.exceptions import AppException, ForbiddenError, NotFoundError
-from app.core.security import get_current_user, require_admin
+from app.core.security import get_current_user, get_optional_current_user, is_admin_user, require_admin
 from app.models.common import PaginatedResponse
 from app.models.map_gallery import (
     MAP_CATEGORIES,
@@ -103,9 +103,13 @@ async def get_map_layers(map_id: str):
 
 
 @public_router.get("/{map_id}/preview")
-async def get_map_preview(map_id: str):
-    rec = map_gallery_service.get_map(map_id, public_only=True)
-    if rec.access_type == MapAccessType.RESTRICTED:
+async def get_map_preview(
+    map_id: str,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
+):
+    admin_bypass = is_admin_user(user)
+    rec = map_gallery_service.get_map(map_id, public_only=not admin_bypass)
+    if not admin_bypass and rec.access_type == MapAccessType.RESTRICTED:
         raise ForbiddenError("Preview is disabled for restricted maps.")
     if not rec.preview_available:
         raise NotFoundError("MapPreview", map_id)

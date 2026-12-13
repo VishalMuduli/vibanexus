@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from app.core.security import get_current_user, get_optional_current_user, require_admin
+from app.core.security import get_current_user, get_optional_current_user, is_admin_user, require_admin
 from app.models.download_verification import (
     DownloadAuthorizeResponse,
     DownloadRequestCreate,
@@ -22,9 +22,15 @@ router = APIRouter(prefix="/downloads", tags=["Downloads"])
 
 
 @router.get("/resource/{resource_id}/files", response_model=List[PublicDownloadableFileItem])
-async def list_resource_download_files(resource_id: str):
+async def list_resource_download_files(
+    resource_id: str,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
+):
     """List verified availability and download eligibility for a published resource's files."""
-    return download_verification_service.list_resource_files_for_public(resource_id)
+    return download_verification_service.list_resource_files_for_public(
+        resource_id,
+        is_admin=is_admin_user(user),
+    )
 
 
 @router.post("/request", response_model=DownloadAuthorizeResponse)
@@ -155,9 +161,20 @@ async def authorize_download(
     resource_id: str,
     user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Enforce KYC verification, active subscription, and IST daily download limit."""
-    res = catalogue_service.get_resource(resource_id, public_only=True)
-    quota = subscription_service.check_and_consume_download_quota(user["uid"], resource_id)
+    """Enforce KYC verification, active subscription, and IST daily download limit (bypassed for admins)."""
+    admin_bypass = is_admin_user(user)
+    res = catalogue_service.get_resource(resource_id, public_only=not admin_bypass)
+    if admin_bypass:
+        quota = {
+            "allowed": True,
+            "plan_code": "admin_unlimited",
+            "daily_limit": 999999,
+            "downloads_used_today": 0,
+            "remaining_today": 999999,
+            "is_admin": True,
+        }
+    else:
+        quota = subscription_service.check_and_consume_download_quota(user["uid"], resource_id)
     return {
         "resource_id": resource_id,
         "title": res.title,

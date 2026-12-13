@@ -420,7 +420,25 @@ class SubscriptionService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid KYC document type.")
         kyc = firebase_service.get_document(KYC_COL, user_id)
         if not kyc:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submit KYC details before uploading documents.")
+            user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
+            now_init = _now_iso()
+            kyc = {
+                "kyc_id": f"kyc_{uuid4().hex[:12]}",
+                "user_id": user_id,
+                "full_name": str(user_doc.get("full_name") or user_doc.get("email") or "Customer"),
+                "mobile_number": str(user_doc.get("mobile_number") or ""),
+                "mobile_verified": False,
+                "email": str(user_doc.get("email") or "").strip().lower(),
+                "email_verified": bool(user_doc.get("email_verified", False)),
+                "aadhaar_masked": "XXXX-XXXX-XXXX",
+                "pan_masked": "XXXXX0000X",
+                "status": KycStatus.DOCUMENTS_SUBMITTED.value,
+                "consent_accepted": True,
+                "submitted_at": now_init,
+                "updated_at": now_init,
+            }
+        else:
+            kyc = dict(kyc)
         filename = (file.filename or "doc.jpg").lower()
         content = await file.read()
         upload_config_service.validate_upload(
@@ -687,6 +705,14 @@ class SubscriptionService:
         else:
             doc_key = f"{user_id}:{doc_type}"
             meta = firebase_service.get_document(KYC_DOCS_COL, doc_key)
+            if not meta:
+                matching_versions = [
+                    v
+                    for v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL)
+                    if v.get("user_id") == user_id and v.get("doc_type") == doc_type
+                ]
+                matching_versions.sort(key=lambda v: str(v.get("uploaded_at", "")), reverse=True)
+                meta = matching_versions[0] if matching_versions else None
         if not meta:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC document not found.")
         storage_path = str(meta.get("storage_path", ""))
@@ -722,7 +748,63 @@ class SubscriptionService:
         return self._to_kyc_record(doc, include_internal_ai=False) if doc else None
 
     def list_kyc_requests(self, status_filter: Optional[str] = None) -> List[KycProfileRecord]:
-        docs = firebase_service.list_documents(KYC_COL)
+        docs_by_uid: Dict[str, Dict[str, Any]] = {}
+        for d in firebase_service.list_documents(KYC_COL):
+            uid = str(d.get("user_id") or "")
+            if uid:
+                docs_by_uid[uid] = dict(d)
+
+        # Ensure every customer with uploaded documents in kyc_documents / kyc_document_versions
+        # is visible in Admin KYC even if user_kyc_profiles flags or profile doc are out of sync.
+        all_uploaded_docs = (
+            firebase_service.list_documents(KYC_DOCS_COL)
+            + firebase_service.list_documents(KYC_DOC_VERSIONS_COL)
+        )
+        valid_flags = {
+            "aadhaar_front",
+            "aadhaar_back",
+            "e_aadhaar",
+            "pan_card",
+            "e_pan",
+            "photo",
+        }
+        users_cache: Optional[Dict[str, Dict[str, Any]]] = None
+        for udoc in all_uploaded_docs:
+            uid = str(udoc.get("user_id") or "")
+            if not uid and ":" in str(udoc.get("doc_key") or ""):
+                uid = str(udoc.get("doc_key")).split(":", 1)[0]
+            if not uid:
+                continue
+            doc_type = str(udoc.get("doc_type") or "").strip().lower()
+            uploaded_at = str(udoc.get("uploaded_at") or _now_iso())
+            if uid not in docs_by_uid:
+                if users_cache is None:
+                    users_cache = {
+                        str(u["uid"]): u for u in firebase_service.list_documents(USERS_COL) if u.get("uid")
+                    }
+                u = users_cache.get(uid, {})
+                docs_by_uid[uid] = {
+                    "kyc_id": f"kyc_{uid[:12]}",
+                    "user_id": uid,
+                    "full_name": str(u.get("full_name") or u.get("email") or uid),
+                    "mobile_number": str(u.get("mobile_number") or ""),
+                    "email": str(u.get("email") or ""),
+                    "email_verified": bool(u.get("email_verified", False)),
+                    "aadhaar_masked": "XXXX-XXXX-XXXX",
+                    "pan_masked": "XXXXX0000X",
+                    "status": KycStatus.DOCUMENTS_SUBMITTED.value,
+                    "submitted_at": uploaded_at,
+                    "updated_at": uploaded_at,
+                }
+            rec = docs_by_uid[uid]
+            if doc_type in valid_flags:
+                rec[f"{doc_type}_uploaded"] = True
+            if _normalize_kyc_status(rec.get("status")) == KycStatus.NOT_SUBMITTED.value:
+                rec["status"] = KycStatus.DOCUMENTS_SUBMITTED.value
+            if uploaded_at > str(rec.get("updated_at") or ""):
+                rec["updated_at"] = uploaded_at
+
+        docs = list(docs_by_uid.values())
         if status_filter and status_filter.strip():
             norm_filter = _normalize_kyc_status(status_filter)
             if norm_filter == KycStatus.PENDING_VERIFICATION.value:
@@ -762,16 +844,33 @@ class SubscriptionService:
         return records
 
     def get_kyc_documents_admin(self, user_id: str) -> List[Dict[str, Any]]:
-        versions = [v for v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL) if v.get("user_id") == user_id]
-        current_docs = [d for d in firebase_service.list_documents(KYC_DOCS_COL) if d.get("user_id") == user_id]
+        def _belongs(d: Dict[str, Any]) -> bool:
+            if d.get("user_id") == user_id:
+                return True
+            dk = str(d.get("doc_key") or "")
+            return dk.startswith(f"{user_id}:")
+
+        versions = [v for v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL) if _belongs(v)]
+        current_docs = [d for d in firebase_service.list_documents(KYC_DOCS_COL) if _belongs(d)]
         seen_paths = {str(v.get("storage_path")) for v in versions if v.get("storage_path")}
         combined = list(versions)
         for d in current_docs:
             if str(d.get("storage_path")) not in seen_paths:
                 combined.append({**d, "is_current": True})
-        combined.sort(key=lambda d: (not bool(d.get("is_current", True)), str(d.get("uploaded_at", ""))), reverse=False)
-        combined.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
-        return combined
+        normalized: List[Dict[str, Any]] = []
+        for item in combined:
+            doc_type = str(item.get("doc_type") or "")
+            normalized.append({
+                **item,
+                "user_id": item.get("user_id") or user_id,
+                "doc_type": doc_type,
+                "filename": str(item.get("filename") or f"{doc_type or 'document'}"),
+                "size_bytes": int(item.get("size_bytes") or 0),
+                "uploaded_at": str(item.get("uploaded_at") or ""),
+            })
+        normalized.sort(key=lambda d: (not bool(d.get("is_current", True)), str(d.get("uploaded_at", ""))), reverse=False)
+        normalized.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
+        return normalized
 
     def review_kyc(self, user_id: str, req: KycReviewRequest, admin_uid: str) -> KycProfileRecord:
         doc = firebase_service.get_document(KYC_COL, user_id)
@@ -997,6 +1096,15 @@ class SubscriptionService:
                 admin_uid=admin_uid,
             )
         self._audit(admin_uid, "account_suspended", user_id, reason)
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action="account_suspended",
+            customer_id=user_id,
+            affected_record="user_account_status",
+            previous_value=str(prev_status),
+            updated_value="suspended",
+            reason=reason,
+        )
         self._notify(user_id, f"Your account has been suspended by an administrator. Reason: {reason}")
         return {"user_id": user_id, "account_status": "suspended", "reason": reason}
 
@@ -1024,13 +1132,34 @@ class SubscriptionService:
                 admin_uid=admin_uid,
             )
         self._audit(admin_uid, "account_reactivated", user_id, reason)
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action="account_reactivated",
+            customer_id=user_id,
+            affected_record="user_account_status",
+            previous_value="suspended",
+            updated_value=str(restored_status),
+            reason=reason,
+        )
         self._notify(user_id, "Your account has been reactivated by an administrator.")
         return {"user_id": user_id, "account_status": "active", "kyc_status": restored_status}
 
     # ------------------------------------------------------------------
     # Free Trial & Paid Subscription Activation
     # ------------------------------------------------------------------
+    def _is_admin_uid(self, user_id: str) -> bool:
+        if not user_id:
+            return False
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
+        role = str(user_doc.get("role") or "").strip().lower()
+        if role in ("admin", "super_admin"):
+            return True
+        email = str(user_doc.get("email") or "").strip().lower()
+        return bool(email and email in get_settings().super_admin_email_set)
+
     def _require_approved_kyc(self, user_id: str) -> Dict[str, Any]:
+        if self._is_admin_uid(user_id):
+            return {"user_id": user_id, "status": KycStatus.APPROVED.value}
         user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
         if user_doc.get("account_status") == "suspended":
             raise HTTPException(
@@ -1073,6 +1202,20 @@ class SubscriptionService:
 
     def check_download_permission(self, user_id: str) -> Dict[str, Any]:
         """Evaluate all 5 download permission prerequisites without consuming quota."""
+        if self._is_admin_uid(user_id):
+            return {
+                "download_allowed": True,
+                "kyc_status": KycStatus.APPROVED.value,
+                "account_status": "active",
+                "subscription_active": True,
+                "subscription_expired": False,
+                "plan_code": "admin_unlimited",
+                "daily_limit": 999999,
+                "downloads_used_today": 0,
+                "remaining_today": 999999,
+                "next_reset_at_ist": _next_reset_ist_iso(),
+                "reasons": [],
+            }
         self._ensure_free_trial_on_approval(user_id)
         user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
         account_status = str(user_doc.get("account_status", "active"))
@@ -1332,6 +1475,17 @@ class SubscriptionService:
 
     def reserve_download_quota(self, user_id: str, resource_id: str, download_id: str) -> Dict[str, Any]:
         """Atomically verify KYC, active subscription, and reserve a daily slot for an in-flight download."""
+        if self._is_admin_uid(user_id):
+            return {
+                "reserved": True,
+                "plan_code": "admin_unlimited",
+                "daily_limit": 999999,
+                "downloads_used_today": 0,
+                "in_flight_reserved": 0,
+                "remaining_today": 999999,
+                "ist_date": _ist_date_str(),
+                "next_reset_at_ist": _next_reset_ist_iso(),
+            }
         with _QUOTA_LOCK:
             self._require_approved_kyc(user_id)
             sub = self.get_active_subscription(user_id)
@@ -1407,6 +1561,16 @@ class SubscriptionService:
                 firebase_service.set_document(QUOTAS_COL, quota_key, qdoc)
 
     def check_and_consume_download_quota(self, user_id: str, resource_id: str) -> Dict[str, Any]:
+        if self._is_admin_uid(user_id):
+            return {
+                "allowed": True,
+                "plan_code": "admin_unlimited",
+                "daily_limit": 999999,
+                "downloads_used_today": 0,
+                "remaining_today": 999999,
+                "ist_date": _ist_date_str(),
+                "next_reset_at_ist": _next_reset_ist_iso(),
+            }
         with _QUOTA_LOCK:
             self._require_approved_kyc(user_id)
             sub = self.get_active_subscription(user_id)
@@ -1442,14 +1606,16 @@ class SubscriptionService:
             }
 
     def get_user_dashboard(self, user_id: str) -> UserDashboardSummary:
-        self._ensure_free_trial_on_approval(user_id)
+        is_admin = self._is_admin_uid(user_id)
+        if not is_admin:
+            self._ensure_free_trial_on_approval(user_id)
         kyc = self.get_kyc(user_id)
         user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
         sub = self.get_active_subscription(user_id)
         ist_date = _ist_date_str()
         qdoc = firebase_service.get_document(QUOTAS_COL, f"{user_id}:{ist_date}") or {}
         used = int(qdoc.get("downloads_used") or 0)
-        limit = sub.daily_download_limit if sub else 0
+        limit = 999999 if is_admin else (sub.daily_download_limit if sub else 0)
         free_trial_used = any(
             s.get("user_id") == user_id and s.get("plan_code") == PlanCode.FREE_TRIAL.value
             for s in firebase_service.list_documents(SUBS_COL)
@@ -1476,7 +1642,7 @@ class SubscriptionService:
 
         return UserDashboardSummary(
             user_id=user_id,
-            kyc_status=kyc.status if kyc else KycStatus.NOT_SUBMITTED,
+            kyc_status=KycStatus.APPROVED if is_admin else (kyc.status if kyc else KycStatus.NOT_SUBMITTED),
             kyc_profile=kyc,
             masked_aadhaar=kyc.aadhaar_masked if kyc else None,
             masked_pan=kyc.pan_masked if kyc else None,
@@ -1488,7 +1654,7 @@ class SubscriptionService:
             subscription=sub,
             daily_limit=limit,
             downloads_used_today=used,
-            remaining_today=max(0, limit - used),
+            remaining_today=999999 if is_admin else max(0, limit - used),
             ist_date=ist_date,
             next_reset_at_ist=_next_reset_ist_iso(),
             payments=payments[:20],
@@ -2098,6 +2264,59 @@ class SubscriptionService:
         cleaned["status"] = _normalize_kyc_status(cleaned.get("status"))
         cleaned["submitted_at"] = str(cleaned.get("submitted_at") or cleaned.get("created_at") or cleaned.get("updated_at") or now)
         cleaned["updated_at"] = str(cleaned.get("updated_at") or cleaned["submitted_at"])
+
+        for bool_field, default_val in (
+            ("mobile_verified", False),
+            ("email_verified", False),
+            ("aadhaar_front_uploaded", False),
+            ("aadhaar_back_uploaded", False),
+            ("pan_card_uploaded", False),
+            ("photo_uploaded", False),
+            ("e_aadhaar_uploaded", False),
+            ("e_pan_uploaded", False),
+            ("consent_accepted", True),
+            ("third_party_ai_consent", False),
+            ("duplicate_alert", False),
+        ):
+            if cleaned.get(bool_field) is None:
+                cleaned[bool_field] = default_val
+
+        for str_field, default_val in (
+            ("risk_level", "low"),
+            ("ocr_status", "pending"),
+            ("authenticity_status", "pending"),
+            ("aadhaar_official_status", "not_checked"),
+            ("pan_official_status", "not_checked"),
+        ):
+            if not cleaned.get(str_field):
+                cleaned[str_field] = default_val
+
+        if cleaned.get("risk_score") is None:
+            cleaned["risk_score"] = 0.0
+        if not isinstance(cleaned.get("risk_indicators"), list):
+            cleaned["risk_indicators"] = []
+        if not isinstance(cleaned.get("decision_reasons"), list):
+            cleaned["decision_reasons"] = []
+
+        if include_internal_ai and isinstance(cleaned.get("document_reports"), dict):
+            safe_reports: Dict[str, Any] = {}
+            for rkey, rval in cleaned["document_reports"].items():
+                if isinstance(rval, dict):
+                    try:
+                        safe_reports[str(rkey)] = DocumentForensicsReport(**rval).model_dump(mode="json")
+                    except Exception:
+                        continue
+            cleaned["document_reports"] = safe_reports
+        elif cleaned.get("document_reports") is None:
+            cleaned["document_reports"] = {}
+
+        if include_internal_ai and cleaned.get("cross_document_match") is not None:
+            try:
+                from app.models.subscription import CrossDocumentMatchResult
+                CrossDocumentMatchResult(**cleaned["cross_document_match"])
+            except Exception:
+                cleaned["cross_document_match"] = None
+
         return KycProfileRecord(**cleaned)
 
     def _upsert_admin_kyc_notification(self, kyc_doc: Dict[str, Any]) -> None:
@@ -2172,6 +2391,26 @@ class SubscriptionService:
 
     def list_admin_kyc_notifications(self, status_filter: str = "pending") -> List[Dict[str, Any]]:
         rows = firebase_service.list_documents(ADMIN_KYC_NOTIFS_COL)
+        if status_filter.lower() == "pending":
+            users_with_any_notif = {str(r.get("user_id")) for r in rows if r.get("user_id")}
+            for kyc_doc in firebase_service.list_documents(KYC_COL):
+                uid = str(kyc_doc.get("user_id") or "")
+                if not uid or uid in users_with_any_notif:
+                    continue
+                norm_status = _normalize_kyc_status(kyc_doc.get("status"))
+                has_docs = any(
+                    bool(kyc_doc.get(flag))
+                    for flag in (
+                        "aadhaar_front_uploaded",
+                        "aadhaar_back_uploaded",
+                        "e_aadhaar_uploaded",
+                        "pan_card_uploaded",
+                        "e_pan_uploaded",
+                    )
+                )
+                if norm_status in _PENDING_REVIEW_STATUSES and has_docs:
+                    self._upsert_admin_kyc_notification(kyc_doc)
+            rows = firebase_service.list_documents(ADMIN_KYC_NOTIFS_COL)
         if status_filter:
             rows = [r for r in rows if str(r.get("status", "pending")).lower() == status_filter.lower()]
         rows.sort(key=lambda r: str(r.get("updated_at") or r.get("created_at") or ""), reverse=True)

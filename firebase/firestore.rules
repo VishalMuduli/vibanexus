@@ -145,10 +145,36 @@ service cloud.firestore {
       allow read: if isOwner(uid) || isAdmin();
       allow write: if isAdmin();
     }
+    match /user_kyc_profiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if isAdmin();
+    }
     match /kyc_documents/{docId} {
       allow read, write: if isAdmin();
     }
+    match /kyc_document_versions/{versionId} {
+      allow read, write: if isAdmin();
+    }
+    match /admin_kyc_notifications/{notifId} {
+      allow read, write: if isAdmin();
+    }
+    match /admin_activity_history/{historyId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+    match /admin_verification_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+    match /account_audit_logs/{auditId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
     match /subscriptions/{subId} {
+      allow read: if (isAuthenticated() && resource.data.user_id == request.auth.uid) || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /user_subscriptions/{subId} {
       allow read: if (isAuthenticated() && resource.data.user_id == request.auth.uid) || isAdmin();
       allow write: if isAdmin();
     }

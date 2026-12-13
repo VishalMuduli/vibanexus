@@ -475,10 +475,21 @@ function AdminKycVerificationContent() {
                 if (!hay.includes(q)) return false;
               }
               if (docTypeFilter === 'aadhaar') {
-                return Boolean(k.aadhaar_front_uploaded || k.aadhaar_back_uploaded || k.e_aadhaar_uploaded);
+                const docs = selectedDocs[k.user_id] || [];
+                return Boolean(
+                  k.aadhaar_front_uploaded ||
+                  k.aadhaar_back_uploaded ||
+                  k.e_aadhaar_uploaded ||
+                  docs.some((d) => d.doc_type.includes('aadhaar'))
+                );
               }
               if (docTypeFilter === 'pan') {
-                return Boolean(k.pan_card_uploaded || k.e_pan_uploaded);
+                const docs = selectedDocs[k.user_id] || [];
+                return Boolean(
+                  k.pan_card_uploaded ||
+                  k.e_pan_uploaded ||
+                  docs.some((d) => d.doc_type.includes('pan'))
+                );
               }
               return true;
             })
@@ -501,6 +512,11 @@ function AdminKycVerificationContent() {
                       {k.status}
                     </StatusBadge>
                   </div>
+                  <p className="mt-1 text-ink-muted">
+                    Customer ID: <span className="font-mono text-navy">{k.user_id}</span> · Submitted:{' '}
+                    {k.submitted_at ? new Date(k.submitted_at).toLocaleString() : '—'} · Updated:{' '}
+                    {k.updated_at ? new Date(k.updated_at).toLocaleString() : '—'}
+                  </p>
                   <p className="mt-1 text-ink-muted">
                     Email: {k.email} ({k.email_verified ? 'Verified' : 'Unverified'}) · Mobile: {k.mobile_number} ({k.mobile_verified ? 'OTP Verified' : 'Unverified'})
                   </p>

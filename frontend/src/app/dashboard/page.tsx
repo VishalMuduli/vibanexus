@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Bell, Compass, Download, FileText, Lock, Receipt, ShieldCheck, User } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { useAuth } from '@/context/AuthContext';
 import type { UserDashboardSummary } from '@/types';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +13,8 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function UserSubscriptionDashboardPage() {
+  const { user, role } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const [data, setData] = useState<UserDashboardSummary | null>(null);
   const [receipt, setReceipt] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -70,6 +73,14 @@ export default function UserSubscriptionDashboardPage() {
 
       {error && <ErrorMessage message={error} onRetry={load} />}
 
+      {isAdmin && (
+        <Card className="mb-6 border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900">
+          <p className="font-semibold">
+            Administrator Unlimited Access — KYC verification, subscription plans, and daily download quotas are bypassed for Admin/Super Admin accounts.
+          </p>
+        </Card>
+      )}
+
       {loading ? (
         <p className="text-sm text-ink-muted">Loading dashboard...</p>
       ) : (
@@ -104,9 +115,11 @@ export default function UserSubscriptionDashboardPage() {
                 <div>
                   <p className="text-xs font-medium text-ink-muted">CARD 2 — Subscription</p>
                   <p className="mt-1 text-xl font-bold text-navy">
-                    {data.subscription ? data.subscription.plan_name : 'No Active Plan'}
+                    {isAdmin ? 'Admin Unlimited' : data.subscription ? data.subscription.plan_name : 'No Active Plan'}
                   </p>
-                  {data.subscription ? (
+                  {isAdmin ? (
+                    <p className="mt-1 text-[11px] text-emerald-700">Status: UNRESTRICTED — All resources and downloads enabled.</p>
+                  ) : data.subscription ? (
                     <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
                       <p>Status: <strong className="text-navy">{data.subscription.status.toUpperCase()}</strong></p>
                       <p>Start: {data.subscription.started_at.slice(0, 10)}</p>
@@ -128,13 +141,13 @@ export default function UserSubscriptionDashboardPage() {
                 <div>
                   <p className="text-xs font-medium text-ink-muted">CARD 3 — Daily Download Usage</p>
                   <p className="mt-1 text-2xl font-bold text-navy">
-                    {data.downloads_used_today} / {data.daily_limit}
+                    {isAdmin ? 'Unlimited' : `${data.downloads_used_today} / ${data.daily_limit}`}
                   </p>
                   <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
-                    <p>Daily Limit: <strong className="text-navy">{data.daily_limit}</strong></p>
+                    <p>Daily Limit: <strong className="text-navy">{isAdmin ? 'Unlimited' : data.daily_limit}</strong></p>
                     <p>Used Today: <strong className="text-navy">{data.downloads_used_today}</strong></p>
                     <p className="flex items-center gap-1 text-teal">
-                      <Download className="h-3.5 w-3.5" /> Remaining: <strong>{data.remaining_today}</strong>
+                      <Download className="h-3.5 w-3.5" /> Remaining: <strong>{isAdmin ? 'Unlimited' : data.remaining_today}</strong>
                     </p>
                   </div>
                 </div>

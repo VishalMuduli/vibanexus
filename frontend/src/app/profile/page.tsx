@@ -96,7 +96,8 @@ function kycStatusVariant(status?: KycStatus): 'success' | 'danger' | 'warning' 
 }
 
 function ProfileContent() {
-  const { user, profile, refreshProfile, logout } = useAuth();
+  const { user, role, profile, refreshProfile, logout } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -498,12 +499,12 @@ function ProfileContent() {
             </div>
             <div className="flex items-center justify-between">
               <dt className="text-ink-muted">Active Plan:</dt>
-              <dd className="font-medium text-navy">{activeSub ? activeSub.plan_name : 'None'}</dd>
+              <dd className="font-medium text-navy">{isAdmin ? 'Admin Unlimited' : activeSub ? activeSub.plan_name : 'None'}</dd>
             </div>
             <div className="flex items-center justify-between">
               <dt className="text-ink-muted">Today Quota:</dt>
               <dd className="font-mono font-semibold text-teal">
-                {dashboard ? `${dashboard.remaining_today} / ${dashboard.daily_limit} left` : '—'}
+                {isAdmin ? 'Unlimited' : dashboard ? `${dashboard.remaining_today} / ${dashboard.daily_limit} left` : '—'}
               </dd>
             </div>
           </dl>
@@ -839,7 +840,17 @@ function ProfileContent() {
           {/* TAB 3: Subscription & Plans */}
           {activeTab === 'subscription' && (
             <div className="space-y-4">
-              {activeSub ? (
+              {isAdmin ? (
+                <Card className="border-emerald-200 bg-emerald-50/70 p-5 text-xs text-emerald-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-navy">Administrator Unlimited Access</h2>
+                    <StatusBadge variant="success">UNRESTRICTED</StatusBadge>
+                  </div>
+                  <p className="mt-2">
+                    Admin and Super Admin accounts do not require KYC verification, an active subscription plan, or daily download quotas.
+                  </p>
+                </Card>
+              ) : activeSub ? (
                 <Card className="border-emerald-200 bg-emerald-50/50 p-5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-bold text-navy">Current Subscription: {activeSub.plan_name}</h2>

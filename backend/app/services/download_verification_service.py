@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.core.security import is_admin_user
 from app.models.download_verification import (
     AdminRequestReviewPayload,
     AdminVerifyFilePayload,
@@ -288,8 +289,8 @@ class DownloadVerificationService:
     # ------------------------------------------------------------------
     # Public Resource Downloadable Files Listing
     # ------------------------------------------------------------------
-    def list_resource_files_for_public(self, resource_id: str) -> List[PublicDownloadableFileItem]:
-        res = catalogue_service.get_resource(resource_id, public_only=True)
+    def list_resource_files_for_public(self, resource_id: str, is_admin: bool = False) -> List[PublicDownloadableFileItem]:
+        res = catalogue_service.get_resource(resource_id, public_only=not is_admin)
         settings = self.get_settings()
         attached = file_storage_service.list_files(resource_id=resource_id)
 
@@ -297,24 +298,27 @@ class DownloadVerificationService:
 
         items: List[PublicDownloadableFileItem] = []
         for frec in attached:
-            if frec.availability_status == FileAvailabilityStatus.ARCHIVED:
+            if frec.availability_status == FileAvailabilityStatus.ARCHIVED and not is_admin:
                 continue
             check = self.check_file_availability(frec.file_id, actor_uid="system")
             versions = file_storage_service.list_file_versions(frec.file_id)
             ver = versions[0]["version_number"] if versions else "v1.0"
 
-            downloadable = (
-                settings.downloads_enabled
-                and source_verified
-                and res.verification_status == VerificationStatus.VERIFIED
-                and check.availability_status == AvailabilityCheckStatus.AVAILABLE
-                and frec.verification_status == FileVerificationStatus.VERIFIED
-                and frec.validation_status == FileValidationStatus.VALID
-            )
+            if is_admin:
+                downloadable = check.availability_status == AvailabilityCheckStatus.AVAILABLE
+            else:
+                downloadable = (
+                    settings.downloads_enabled
+                    and source_verified
+                    and res.verification_status == VerificationStatus.VERIFIED
+                    and check.availability_status == AvailabilityCheckStatus.AVAILABLE
+                    and frec.verification_status == FileVerificationStatus.VERIFIED
+                    and frec.validation_status == FileValidationStatus.VALID
+                )
             reason = None
-            if not settings.downloads_enabled:
+            if not is_admin and not settings.downloads_enabled:
                 reason = "Downloads are temporarily disabled by administrator settings."
-            elif not source_verified:
+            elif not is_admin and not source_verified:
                 reason = "Associated resource source is inactive or unverified."
             elif check.availability_status != AvailabilityCheckStatus.AVAILABLE:
                 reason = f"File status: {check.availability_status.value.replace('_', ' ')}."
@@ -340,11 +344,11 @@ class DownloadVerificationService:
             )
 
         # If no attached storage files, check approved external official download link
-        if not items and (res.download_url or res.original_url) and res.download_available:
+        if not items and (res.download_url or res.original_url) and (is_admin or res.download_available):
             target = str(res.download_url or res.original_url)
             safe, safe_err = _is_safe_external_url(target)
             is_verified = res.verification_status == VerificationStatus.VERIFIED
-            downloadable = settings.downloads_enabled and source_verified and is_verified and safe
+            downloadable = safe if is_admin else (settings.downloads_enabled and source_verified and is_verified and safe)
             items.append(
                 PublicDownloadableFileItem(
                     file_id=None,
@@ -434,8 +438,9 @@ class DownloadVerificationService:
         download_id = f"dlr_{uuid4().hex[:12]}"
         user_id = auth_user.get("uid") if auth_user else None
         anon_id = None if user_id else (payload.anonymous_session_id or f"anon_{uuid4().hex[:8]}")
+        is_admin = is_admin_user(auth_user)
 
-        if not settings.downloads_enabled:
+        if not settings.downloads_enabled and not is_admin:
             self._record_denied_or_failed(
                 download_id=download_id,
                 resource_id=payload.resource_id,
@@ -452,7 +457,8 @@ class DownloadVerificationService:
             )
             raise ForbiddenError("Platform downloads are currently disabled.")
 
-        self._enforce_rate_limit(user_id or client_key, settings.rate_limit_per_minute)
+        if not is_admin:
+            self._enforce_rate_limit(user_id or client_key, settings.rate_limit_per_minute)
 
         # 1. Resource eligibility verification
         try:
@@ -474,9 +480,6 @@ class DownloadVerificationService:
             )
             raise
 
-        is_admin = bool(
-            auth_user and (auth_user.get("admin") or auth_user.get("role") in ("admin", "super_admin"))
-        )
         raw_restriction = (res.access_restrictions or "").strip().lower()
         if raw_restriction in ("restricted", "admin_only"):
             access_type = "restricted"
@@ -628,7 +631,7 @@ class DownloadVerificationService:
                 raise BadRequestError(reason)
 
             max_bytes = settings.maximum_file_size_mb * 1024 * 1024
-            if target_file.file_size_bytes > max_bytes:
+            if not is_admin and target_file.file_size_bytes > max_bytes:
                 reason = f"File exceeds configured maximum download size ({settings.maximum_file_size_mb} MB)."
                 self._record_denied_or_failed(
                     download_id=download_id,
@@ -732,7 +735,7 @@ class DownloadVerificationService:
         # Fallback to verified official external URL (no attached file record)
         ext_url = str(res.download_url or res.original_url or "")
         safe, safe_err = _is_safe_external_url(ext_url)
-        if not ext_url or not res.download_available or not safe:
+        if not ext_url or (not res.download_available and not is_admin) or not safe:
             reason = safe_err or "No verified downloadable file or external link is available."
             self._record_denied_or_failed(
                 download_id=download_id,

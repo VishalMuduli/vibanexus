@@ -227,10 +227,16 @@ class FirebaseService:
                         continue
                     data = self._normalize_value(doc.to_dict()) or {}
                     if isinstance(data, dict):
-                        if collection == "user_kyc_profiles" and not data.get("user_id"):
+                        if collection in ("user_kyc_profiles", "kyc_profiles") and not data.get("user_id"):
                             data["user_id"] = doc.id
                         elif collection == "users" and not data.get("uid"):
                             data["uid"] = doc.id
+                        elif collection == "kyc_documents":
+                            data.setdefault("doc_key", doc.id)
+                            if not data.get("user_id") and ":" in doc.id:
+                                data["user_id"] = doc.id.split(":", 1)[0]
+                        elif collection == "kyc_document_versions":
+                            data.setdefault("version_id", doc.id)
                     docs.append(data)
                 return docs
             except Exception as exc:

@@ -45,11 +45,15 @@ const APPEARANCE_CLASSES: Record<string, string> = {
 };
 
 export function CustomerPopupHost() {
-  const { user, loading } = useAuth();
+  const { user, role, loading } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const [activePopup, setActivePopup] = useState<PopupRecord | null>(null);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || isAdmin) {
+      setActivePopup(null);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -68,9 +72,9 @@ export function CustomerPopupHost() {
     return () => {
       cancelled = true;
     };
-  }, [loading, user]);
+  }, [isAdmin, loading, user]);
 
-  if (!activePopup) return null;
+  if (isAdmin || !activePopup) return null;
 
   const dismiss = () => {
     markPopupDismissed(activePopup);

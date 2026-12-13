@@ -39,7 +39,8 @@ declare global {
 }
 
 export default function SubscriptionsPage() {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const router = useRouter();
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'debit_card' | 'credit_card' | 'net_banking'>('upi');
@@ -208,6 +209,14 @@ export default function SubscriptionsPage() {
       )}
       {statusMsg && (
         <Card className="mb-4 border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800">{statusMsg}</Card>
+      )}
+
+      {isAdmin && (
+        <Card className="mb-4 border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900">
+          <p className="font-semibold">
+            Administrator Account — No subscription or daily download quota applies to Admin/Super Admin accounts. You have unlimited download access across the platform.
+          </p>
+        </Card>
       )}
 
       {/* Payment Method Selector */}

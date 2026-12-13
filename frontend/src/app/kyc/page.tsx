@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, Upload } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { useAuth } from '@/context/AuthContext';
 import type { KycProfileRecord } from '@/types';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +13,8 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function KycVerificationPage() {
+  const { user, role } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const [kyc, setKyc] = useState<KycProfileRecord | null>(null);
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -131,7 +134,9 @@ export default function KycVerificationPage() {
       const updated = await apiClient.kyc.uploadDocument(docType, file, undefined, docType === 'e_aadhaar' ? pdfPassword.trim() || undefined : undefined);
       setUploadProgress((prev) => ({ ...prev, [docType]: 100 }));
       setKyc(updated);
-      setMsg(`${docType.replace(/_/g, ' ')} uploaded securely for verification.`);
+      setMsg(
+        'Your identity documents have been submitted successfully and are awaiting verification. Your documents will be reviewed by our team within 24 hours.'
+      );
     } catch (err) {
       setUploadProgress((prev) => {
         const next = { ...prev };
@@ -167,6 +172,14 @@ export default function KycVerificationPage() {
       )}
       {msg && (
         <Card className="mb-4 border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</Card>
+      )}
+
+      {isAdmin && (
+        <Card className="mb-4 border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900">
+          <p className="font-semibold">
+            Administrator Account — Identity (KYC) verification is not required for Admin/Super Admin accounts. You have unrestricted access to all platform downloads and features.
+          </p>
+        </Card>
       )}
 
       {kyc && (

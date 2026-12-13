@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
-from app.core.security import get_optional_current_user, require_admin
+from app.core.security import get_optional_current_user, is_admin_user, require_admin
 from app.models.popup_upload import (
     PopupCreateRequest,
     PopupRecord,
@@ -31,6 +31,8 @@ def get_public_upload_config() -> UploadSettingsConfig:
 def get_active_customer_popups(
     user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
 ) -> List[PopupRecord]:
+    if is_admin_user(user):
+        return []
     kyc_status: Optional[str] = None
     has_paid = False
     if user and user.get("uid"):

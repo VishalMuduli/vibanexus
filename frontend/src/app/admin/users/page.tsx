@@ -366,6 +366,33 @@ function AdminUsersContent() {
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto pr-1">
+            <div className="grid gap-3 rounded-lg border border-surface-border bg-white p-4 sm:grid-cols-4">
+              <div>
+                <span className="text-ink-muted">Customer ID</span>
+                <p className="font-mono font-semibold text-navy">{String(selectedProfile.user_id)}</p>
+              </div>
+              <div>
+                <span className="text-ink-muted">KYC Status</span>
+                <p className="font-semibold text-navy uppercase">
+                  {String((selectedProfile.kyc as Record<string, unknown>)?.status || 'not_submitted').replace(/_/g, ' ')}
+                </p>
+              </div>
+              <div>
+                <span className="text-ink-muted">Aadhaar / PAN (Masked)</span>
+                <p className="font-mono text-navy">
+                  {String((selectedProfile.kyc as Record<string, unknown>)?.aadhaar_masked || '—')} ·{' '}
+                  {String((selectedProfile.kyc as Record<string, unknown>)?.pan_masked || '—')}
+                </p>
+              </div>
+              <div>
+                <span className="text-ink-muted">Registered / Last Login</span>
+                <p className="font-mono text-[11px] text-navy">
+                  {String((selectedProfile.user as Record<string, unknown>)?.created_at || '—').slice(0, 10)} ·{' '}
+                  {String((selectedProfile.user as Record<string, unknown>)?.last_login || '—').slice(0, 10)}
+                </p>
+              </div>
+            </div>
+
             <form onSubmit={handleSaveCustomerUpdate} className="space-y-3 rounded-lg border border-surface-border bg-surface-muted p-4">
               <h3 className="font-semibold text-navy">Customer Information &amp; Record Update</h3>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -433,10 +460,15 @@ function AdminUsersContent() {
                   {(selectedProfile.documents as Array<Record<string, unknown>>).map((d, idx) => (
                     <div
                       key={`${String(d.doc_type)}-${idx}`}
-                      className="flex items-center gap-2 rounded border border-surface-border bg-surface-muted px-3 py-1.5"
+                      className="flex flex-wrap items-center gap-2 rounded border border-surface-border bg-surface-muted px-3 py-1.5"
                     >
                       <span className="font-semibold text-navy">{String(d.doc_type).replace(/_/g, ' ').toUpperCase()}</span>
-                      <span className="text-ink-muted">{String(d.filename || '')}</span>
+                      <span className="text-ink-muted">
+                        {String(d.filename || '')}
+                        {d.size_bytes ? ` · ${(Number(d.size_bytes) / 1024).toFixed(0)} KB` : ''}
+                        {d.uploaded_at ? ` · ${String(d.uploaded_at).slice(0, 16).replace('T', ' ')}` : ''}
+                      </span>
+                      {d.is_current === false && <StatusBadge variant="neutral">Previous Version</StatusBadge>}
                       <Button
                         size="sm"
                         variant="outline"
@@ -504,6 +536,14 @@ function AdminUsersContent() {
                 </h3>
                 <pre className="max-h-44 overflow-auto rounded border border-surface-border bg-surface-muted p-2 font-mono text-[11px]">
                   {JSON.stringify(selectedProfile.activity_history || [], null, 2)}
+                </pre>
+              </div>
+              <div className="md:col-span-2">
+                <h3 className="mb-1 font-semibold text-navy">
+                  Download History ({Array.isArray(selectedProfile.downloads) ? selectedProfile.downloads.length : 0})
+                </h3>
+                <pre className="max-h-44 overflow-auto rounded border border-surface-border bg-surface-muted p-2 font-mono text-[11px]">
+                  {JSON.stringify(selectedProfile.downloads || [], null, 2)}
                 </pre>
               </div>
             </div>

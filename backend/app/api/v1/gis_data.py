@@ -1,7 +1,7 @@
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from app.core.exceptions import ForbiddenError, NotFoundError
-from app.core.security import require_admin
+from app.core.security import get_optional_current_user, is_admin_user, require_admin
 from app.models.common import PaginatedResponse
 from app.models.gis_data import (
     GISDataAccessType,
@@ -108,9 +108,13 @@ async def get_gis_dataset_metadata(resource_id: str):
 
 
 @public_router.get("/{resource_id}/preview")
-async def get_gis_dataset_preview(resource_id: str):
-    rec = gis_data_service.get_dataset(resource_id, public_only=True)
-    if rec.access_type == GISDataAccessType.RESTRICTED:
+async def get_gis_dataset_preview(
+    resource_id: str,
+    user: Optional[Dict[str, Any]] = Depends(get_optional_current_user),
+):
+    admin_bypass = is_admin_user(user)
+    rec = gis_data_service.get_dataset(resource_id, public_only=not admin_bypass)
+    if not admin_bypass and rec.access_type == GISDataAccessType.RESTRICTED:
         raise ForbiddenError("Preview is disabled for restricted datasets.")
     if not rec.preview_available:
         raise NotFoundError("GISPreview", resource_id)
