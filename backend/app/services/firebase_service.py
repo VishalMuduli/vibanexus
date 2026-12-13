@@ -329,47 +329,85 @@ class FirebaseService:
         if fb_auth is not None and self._initialized:
             fb_auth.revoke_refresh_tokens(uid)
 
+    @staticmethod
+    def _blob_doc_id(storage_path: str) -> str:
+        import hashlib
+        return hashlib.sha256(storage_path.encode("utf-8")).hexdigest()
+
     def upload_bytes(self, destination_path: str, data: bytes, content_type: str) -> Optional[str]:
-        if self._bucket is None:
-            return None
-        try:
-            blob = self._bucket.blob(destination_path)
-            blob.upload_from_string(data, content_type=content_type)
-            return f"gs://{self._bucket.name}/{destination_path}"
-        except Exception as exc:
-            logger.warning("Firebase Storage upload failed for %s (%s); falling back to vault.", destination_path, exc)
-            return None
+        if self._bucket is not None:
+            try:
+                blob = self._bucket.blob(destination_path)
+                blob.upload_from_string(data, content_type=content_type)
+                return f"gs://{self._bucket.name}/{destination_path}"
+            except Exception as exc:
+                logger.warning("Firebase Storage upload failed for %s (%s); attempting Firestore blob fallback.", destination_path, exc)
+        if self._db is not None and len(data) <= 700 * 1024:
+            try:
+                doc_id = self._blob_doc_id(destination_path)
+                self.set_document(
+                    "_storage_blobs",
+                    doc_id,
+                    {
+                        "storage_path": destination_path,
+                        "content_type": content_type,
+                        "size_bytes": len(data),
+                        "data_b64": base64.b64encode(data).decode("ascii"),
+                    },
+                )
+                return f"firestore://_storage_blobs/{doc_id}"
+            except Exception as exc:
+                logger.warning("Firestore blob fallback failed for %s: %s", destination_path, exc)
+        return None
 
     def storage_object_info(self, storage_path: str) -> Optional[Dict[str, Any]]:
-        """Check whether an object genuinely exists in Firebase Storage. Returns None if bucket is unconfigured."""
-        if self._bucket is None:
+        """Check whether an object genuinely exists in Firebase Storage or Firestore blob store."""
+        if self._bucket is not None:
+            try:
+                blob = self._bucket.blob(storage_path)
+                if blob.exists():
+                    blob.reload()
+                    return {
+                        "exists": True,
+                        "size": blob.size,
+                        "content_type": blob.content_type,
+                        "md5_hash": blob.md5_hash,
+                        "updated": blob.updated.isoformat() if blob.updated else None,
+                    }
+            except Exception:
+                pass
+        if self._db is not None:
+            try:
+                doc = self.get_document("_storage_blobs", self._blob_doc_id(storage_path))
+                if doc and doc.get("data_b64"):
+                    return {
+                        "exists": True,
+                        "size": int(doc.get("size_bytes") or 0),
+                        "content_type": doc.get("content_type"),
+                    }
+            except Exception:
+                pass
+        if self._bucket is None and self._db is None:
             return None
-        try:
-            blob = self._bucket.blob(storage_path)
-            if not blob.exists():
-                return {"exists": False}
-            blob.reload()
-            return {
-                "exists": True,
-                "size": blob.size,
-                "content_type": blob.content_type,
-                "md5_hash": blob.md5_hash,
-                "updated": blob.updated.isoformat() if blob.updated else None,
-            }
-        except Exception:
-            return {"exists": False}
+        return {"exists": False}
 
     def download_storage_bytes(self, storage_path: str) -> Optional[bytes]:
-        """Download raw bytes from Firebase Storage if configured and object exists."""
-        if self._bucket is None:
-            return None
-        try:
-            blob = self._bucket.blob(storage_path)
-            if not blob.exists():
-                return None
-            return blob.download_as_bytes()
-        except Exception:
-            return None
+        """Download raw bytes from Firebase Storage or Firestore blob fallback."""
+        if self._bucket is not None:
+            try:
+                blob = self._bucket.blob(storage_path)
+                if blob.exists():
+                    return blob.download_as_bytes()
+            except Exception:
+                pass
+        if self._db is not None:
+            try:
+                doc = self.get_document("_storage_blobs", self._blob_doc_id(storage_path))
+                if doc and doc.get("data_b64"):
+                    return base64.b64decode(doc["data_b64"])
+            except Exception:
+                pass
+        return None
 
     def generate_signed_download_url(
         self,

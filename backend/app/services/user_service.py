@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 from uuid import uuid4
+from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError, NotFoundError
 from app.core.logging import logger
 from app.models.user import (
@@ -11,7 +12,7 @@ from app.models.user import (
     UserRole,
 )
 from app.services.catalogue_service import catalogue_service
-from app.services.firebase_service import firebase_service
+from app.services.firebase_service import fb_auth, firebase_service
 from app.services.security_perf_service import security_perf_service
 
 USERS_COLLECTION = "users"
@@ -81,7 +82,55 @@ class UserService:
         firebase_service.set_document(USERS_COLLECTION, auth_user["uid"], profile)
         return UserProfile(**profile)
 
+    def sync_auth_users_to_firestore(self) -> int:
+        if not firebase_service.is_initialized or fb_auth is None:
+            return 0
+        if security_perf_service.cache_get("auth_users_synced") is not None:
+            return 0
+        created = 0
+        try:
+            existing_uids = {
+                str(d.get("uid") or "") for d in firebase_service.list_documents(USERS_COLLECTION)
+            }
+            super_emails = get_settings().super_admin_email_set
+            now = datetime.now(timezone.utc).isoformat()
+            for auth_u in fb_auth.list_users().iterate_all():
+                if auth_u.uid in existing_uids:
+                    continue
+                email = (auth_u.email or "").strip().lower()
+                claims = auth_u.custom_claims or {}
+                role_str = str(claims.get("role") or UserRole.PUBLIC_USER.value)
+                if auth_u.email_verified and email and email in super_emails:
+                    role_str = UserRole.SUPER_ADMIN.value
+                elif role_str not in {r.value for r in UserRole}:
+                    role_str = UserRole.PUBLIC_USER.value
+                provider = (
+                    auth_u.provider_data[0].provider_id
+                    if getattr(auth_u, "provider_data", None)
+                    else "password"
+                )
+                profile = UserProfile(
+                    uid=auth_u.uid,
+                    full_name=auth_u.display_name or "",
+                    email=auth_u.email or "",
+                    profile_image=auth_u.photo_url,
+                    auth_provider=provider,
+                    role=UserRole(role_str),
+                    account_status="disabled" if auth_u.disabled else "active",
+                    email_verified=bool(auth_u.email_verified),
+                    created_at=now,
+                    updated_at=now,
+                    last_login=now,
+                )
+                firebase_service.set_document(USERS_COLLECTION, auth_u.uid, profile.model_dump(mode="json"))
+                created += 1
+            security_perf_service.cache_set("auth_users_synced", True, ttl_seconds=60)
+        except Exception as exc:
+            logger.warning("Firebase Auth -> Firestore user sync skipped: %s", exc)
+        return created
+
     def list_users(self) -> List[UserProfile]:
+        self.sync_auth_users_to_firestore()
         docs = firebase_service.list_documents(USERS_COLLECTION)
         return sorted([UserProfile(**d) for d in docs], key=lambda u: u.created_at, reverse=True)
 

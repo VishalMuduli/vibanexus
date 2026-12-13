@@ -1849,6 +1849,11 @@ class SubscriptionService:
         }
 
     def admin_list_customers(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
+        try:
+            from app.services.user_service import user_service
+            user_service.sync_auth_users_to_firestore()
+        except Exception:
+            pass
         users = {u["uid"]: u for u in firebase_service.list_documents(USERS_COL) if u.get("uid")}
         kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL) if k.get("user_id")}
         all_subs = firebase_service.list_documents(SUBS_COL)
