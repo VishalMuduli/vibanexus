@@ -15,16 +15,30 @@ export default function AdminKycVerificationPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<KycProfileRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [docTypeFilter, setDocTypeFilter] = useState<'all' | 'aadhaar' | 'pan'>('all');
   const [remarks, setRemarks] = useState('');
   const [selectedDocs, setSelectedDocs] = useState<
-    Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string; uploaded_at?: string }>>
+    Record<
+      string,
+      Array<{
+        doc_type: string;
+        version_id?: string;
+        is_current?: boolean;
+        filename: string;
+        size_bytes: number;
+        content_type?: string;
+        uploaded_at?: string;
+      }>
+    >
   >({});
   const [historyMap, setHistoryMap] = useState<Record<string, Array<Record<string, unknown>>>>({});
   const [duplicateAlerts, setDuplicateAlerts] = useState<Array<Record<string, unknown>>>([]);
   const [showAlerts, setShowAlerts] = useState(false);
   const [allCustomers, setAllCustomers] = useState<Array<Record<string, unknown>>>([]);
   const [showAllCustomers, setShowAllCustomers] = useState(false);
-  const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; contentType: string } | null>(null);
+  const [fullProfile, setFullProfile] = useState<Record<string, unknown> | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; contentType: string; filename: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,22 +81,78 @@ export default function AdminKycVerificationPage() {
     }
   };
 
-  const handleViewEncryptedDoc = async (userId: string, docType: string, filename: string) => {
+  const fetchEncryptedDocBlob = async (
+    userId: string,
+    docType: string,
+    download = false,
+    versionId?: string
+  ) => {
+    const token = (await user?.getIdToken()) || undefined;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const sp = new URLSearchParams();
+    if (download) sp.set('download', 'true');
+    if (versionId) sp.set('version_id', versionId);
+    const qs = sp.toString();
+    const resp = await fetch(
+      `${env.apiBaseUrl}/admin/kyc/${encodeURIComponent(userId)}/documents/${encodeURIComponent(docType)}/file${qs ? `?${qs}` : ''}`,
+      { headers }
+    );
+    if (!resp.ok) throw new Error('Unable to decrypt KYC document.');
+    return resp.blob();
+  };
+
+  const handleViewEncryptedDoc = async (
+    userId: string,
+    docType: string,
+    filename: string,
+    versionId?: string
+  ) => {
+    setError(null);
+    try {
+      const blob = await fetchEncryptedDocBlob(userId, docType, false, versionId);
+      const objUrl = URL.createObjectURL(blob);
+      setPreviewDoc({
+        title: `${docType.replace(/_/g, ' ').toUpperCase()} — ${filename}`,
+        url: objUrl,
+        contentType: blob.type,
+        filename,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to view KYC document.');
+    }
+  };
+
+  const handleDownloadEncryptedDoc = async (
+    userId: string,
+    docType: string,
+    filename: string,
+    versionId?: string
+  ) => {
+    setError(null);
+    try {
+      const blob = await fetchEncryptedDocBlob(userId, docType, true, versionId);
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename || `${docType}.bin`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to download KYC document.');
+    }
+  };
+
+  const handleOpenFullProfile = async (userId: string) => {
     setError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const resp = await fetch(
-        `${env.apiBaseUrl}/admin/kyc/${encodeURIComponent(userId)}/documents/${encodeURIComponent(docType)}/file`,
-        { headers }
-      );
-      if (!resp.ok) throw new Error('Unable to decrypt KYC document.');
-      const blob = await resp.blob();
-      const objUrl = URL.createObjectURL(blob);
-      setPreviewDoc({ title: `${docType.replace(/_/g, ' ').toUpperCase()} — ${filename}`, url: objUrl, contentType: blob.type });
+      const data = await apiClient.adminKycAndSubs.getCustomerFullProfile(userId, token);
+      setFullProfile(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to view KYC document.');
+      setError(err instanceof ApiClientError ? err.message : 'Unable to load customer profile.');
     }
   };
 
@@ -209,6 +279,23 @@ export default function AdminKycVerificationPage() {
       </div>
 
       <Card className="flex flex-wrap items-center gap-3 p-4 text-xs">
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search by customer name, email, or ID..."
+          className="min-w-[200px] flex-1 rounded-md border border-surface-border px-3 py-1.5"
+        />
+        <select
+          value={docTypeFilter}
+          onChange={(e) => setDocTypeFilter(e.target.value as 'all' | 'aadhaar' | 'pan')}
+          aria-label="Filter Document Type"
+          className="rounded-md border border-surface-border px-3 py-1.5"
+        >
+          <option value="all">All Document Types</option>
+          <option value="aadhaar">Aadhaar Documents</option>
+          <option value="pan">PAN Documents</option>
+        </select>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -349,7 +436,22 @@ export default function AdminKycVerificationPage() {
         <EmptyState title="No KYC Requests Found" description="No user KYC profiles match the selected status." />
       ) : (
         <div className="space-y-3">
-          {items.map((k) => (
+          {items
+            .filter((k) => {
+              const q = searchQuery.trim().toLowerCase();
+              if (q) {
+                const hay = `${k.full_name} ${k.email} ${k.user_id} ${k.mobile_number}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+              }
+              if (docTypeFilter === 'aadhaar') {
+                return Boolean(k.aadhaar_front_uploaded || k.aadhaar_back_uploaded || k.e_aadhaar_uploaded);
+              }
+              if (docTypeFilter === 'pan') {
+                return Boolean(k.pan_card_uploaded || k.e_pan_uploaded);
+              }
+              return true;
+            })
+            .map((k) => (
             <Card key={k.kyc_id} className="p-5 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -445,6 +547,9 @@ export default function AdminKycVerificationPage() {
                   <Button size="sm" variant="outline" onClick={() => void handleInspectDocs(k.user_id)}>
                     Inspect Docs
                   </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleOpenFullProfile(k.user_id)}>
+                    Full Profile
+                  </Button>
                   <Button size="sm" variant="outline" onClick={() => void handleViewHistory(k.user_id)}>
                     History
                   </Button>
@@ -499,16 +604,43 @@ export default function AdminKycVerificationPage() {
                     <p>No documents uploaded yet.</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      {selectedDocs[k.user_id].map((d) => (
-                        <Button
-                          key={d.doc_type}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleViewEncryptedDoc(k.user_id, d.doc_type, d.filename)}
-                        >
-                          View {d.doc_type.replace(/_/g, ' ')} ({d.filename} · {(d.size_bytes / 1024).toFixed(0)} KB{d.uploaded_at ? ` · ${String(d.uploaded_at).slice(0, 10)}` : ''})
-                        </Button>
-                      ))}
+                      {selectedDocs[k.user_id]
+                        .filter((d) => {
+                          if (docTypeFilter === 'aadhaar') return d.doc_type.includes('aadhaar');
+                          if (docTypeFilter === 'pan') return d.doc_type.includes('pan');
+                          return true;
+                        })
+                        .map((d, idx) => (
+                          <div
+                            key={`${d.doc_type}-${d.version_id || idx}`}
+                            className="flex flex-wrap items-center gap-1.5 rounded-md border border-surface-border bg-surface-muted/50 px-2.5 py-1.5"
+                          >
+                            <span className="font-medium text-navy">
+                              {d.doc_type.replace(/_/g, ' ').toUpperCase()}
+                            </span>
+                            <span className="text-ink-muted">
+                              ({d.filename} · {(d.size_bytes / 1024).toFixed(0)} KB
+                              {d.uploaded_at ? ` · ${String(d.uploaded_at).slice(0, 16).replace('T', ' ')}` : ''})
+                            </span>
+                            {d.is_current === false && (
+                              <StatusBadge variant="neutral">Previous Version</StatusBadge>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleViewEncryptedDoc(k.user_id, d.doc_type, d.filename, d.version_id)}
+                            >
+                              Preview
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleDownloadEncryptedDoc(k.user_id, d.doc_type, d.filename, d.version_id)}
+                            >
+                              Save
+                            </Button>
+                          </div>
+                        ))}
                     </div>
                   )}
                 </div>
@@ -522,16 +654,25 @@ export default function AdminKycVerificationPage() {
         <Card className="fixed inset-4 z-50 flex flex-col overflow-hidden border-navy bg-white p-5 shadow-2xl">
           <div className="mb-3 flex items-center justify-between border-b border-surface-border pb-2">
             <h2 className="text-sm font-semibold text-navy">{previewDoc.title}</h2>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                URL.revokeObjectURL(previewDoc.url);
-                setPreviewDoc(null);
-              }}
-            >
-              Close Viewer
-            </Button>
+            <div className="flex gap-2">
+              <a
+                href={previewDoc.url}
+                download={previewDoc.filename}
+                className="rounded-md border border-surface-border bg-white px-3 py-1.5 text-xs font-medium text-navy hover:border-teal"
+              >
+                Download File
+              </a>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  URL.revokeObjectURL(previewDoc.url);
+                  setPreviewDoc(null);
+                }}
+              >
+                Close Viewer
+              </Button>
+            </div>
           </div>
           <div className="flex-1 overflow-auto bg-surface-muted p-4 text-center">
             {previewDoc.contentType.includes('pdf') ? (
@@ -539,6 +680,53 @@ export default function AdminKycVerificationPage() {
             ) : (
               <img src={previewDoc.url} alt={previewDoc.title} className="mx-auto max-h-[70vh] rounded border object-contain" />
             )}
+          </div>
+        </Card>
+      )}
+
+      {fullProfile && (
+        <Card className="fixed inset-4 z-50 flex flex-col overflow-hidden border-navy bg-white p-5 text-xs shadow-2xl">
+          <div className="mb-3 flex items-center justify-between border-b border-surface-border pb-2">
+            <h2 className="text-sm font-bold text-navy">
+              Complete Customer Profile — {String((fullProfile.user as Record<string, unknown>)?.full_name || fullProfile.user_id)}
+            </h2>
+            <Button size="sm" variant="outline" onClick={() => setFullProfile(null)}>
+              Close
+            </Button>
+          </div>
+          <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+            <div className="grid gap-3 rounded-lg border border-surface-border bg-surface-muted p-3 sm:grid-cols-3">
+              <div>
+                <span className="text-ink-muted">Customer ID</span>
+                <p className="font-mono font-semibold text-navy">{String(fullProfile.user_id)}</p>
+              </div>
+              <div>
+                <span className="text-ink-muted">Email</span>
+                <p className="font-semibold text-navy">{String((fullProfile.user as Record<string, unknown>)?.email || '—')}</p>
+              </div>
+              <div>
+                <span className="text-ink-muted">Account Status</span>
+                <p className="font-semibold text-navy uppercase">{String((fullProfile.user as Record<string, unknown>)?.account_status || 'active')}</p>
+              </div>
+            </div>
+            <div>
+              <h3 className="font-semibold text-navy">Subscriptions ({Array.isArray(fullProfile.subscriptions) ? fullProfile.subscriptions.length : 0})</h3>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border border-surface-border bg-surface-muted p-2 font-mono text-[11px]">
+                {JSON.stringify(fullProfile.subscriptions || [], null, 2)}
+              </pre>
+            </div>
+            <div>
+              <h3 className="font-semibold text-navy">Payments ({Array.isArray(fullProfile.payments) ? fullProfile.payments.length : 0})</h3>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border border-surface-border bg-surface-muted p-2 font-mono text-[11px]">
+                {JSON.stringify(fullProfile.payments || [], null, 2)}
+              </pre>
+            </div>
+            <div>
+              <h3 className="font-semibold text-navy">Admin Activity History ({Array.isArray(fullProfile.activity_history) ? fullProfile.activity_history.length : 0})</h3>
+              <pre className="mt-1 max-h-40 overflow-auto rounded border border-surface-border bg-surface-muted p-2 font-mono text-[11px]">
+                {JSON.stringify(fullProfile.activity_history || [], null, 2)}
+              </pre>
+            </div>
           </div>
         </Card>
       )}

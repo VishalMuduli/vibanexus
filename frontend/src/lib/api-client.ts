@@ -1163,14 +1163,22 @@ export const apiClient = {
       ),
     getUserDownloads: (userId: string, token?: string) =>
       request<Array<Record<string, unknown>>>(`/admin/users/${encodeURIComponent(userId)}/downloads`, { token }),
+    getCustomerFullProfile: (userId: string, token?: string) =>
+      request<Record<string, unknown>>(`/admin/kyc/${userId}/profile`, { token }),
     manageUserSubscription: (
       userId: string,
-      params: { action: 'activate' | 'suspend'; plan_code?: PlanCode; reason?: string },
+      params: {
+        action: 'activate' | 'extend' | 'change_plan' | 'suspend' | 'reactivate' | 'cancel';
+        plan_code?: PlanCode;
+        reason?: string;
+        extend_days?: number;
+      },
       token?: string
     ) => {
       const sp = new URLSearchParams({ action: params.action });
       if (params.plan_code) sp.set('plan_code', params.plan_code);
       if (params.reason) sp.set('reason', params.reason);
+      if (params.extend_days) sp.set('extend_days', String(params.extend_days));
       return request<UserSubscriptionRecord>(`/admin/subscriptions/${userId}/manage?${sp.toString()}`, {
         method: 'POST',
         token,

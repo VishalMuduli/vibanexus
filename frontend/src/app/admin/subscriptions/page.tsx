@@ -21,6 +21,8 @@ export default function AdminSubscriptionsPage() {
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
   const [userDownloads, setUserDownloads] = useState<{ userId: string; rows: Array<Record<string, unknown>> } | null>(null);
   const [q, setQ] = useState('');
+  const [adjustPlan, setAdjustPlan] = useState<PlanCode>('basic');
+  const [adjustReason, setAdjustReason] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,7 +63,12 @@ export default function AdminSubscriptionsPage() {
     }
   };
 
-  const handleManageUser = async (userId: string, action: 'activate' | 'suspend', planCode?: PlanCode) => {
+  const handleManageUser = async (
+    userId: string,
+    action: 'activate' | 'extend' | 'change_plan' | 'suspend' | 'reactivate' | 'cancel',
+    planCode?: PlanCode,
+    extendDays?: number
+  ) => {
     setError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
@@ -69,8 +76,9 @@ export default function AdminSubscriptionsPage() {
         userId,
         {
           action,
-          plan_code: planCode,
-          reason: `Admin ${action} via Subscription Management`,
+          plan_code: planCode || adjustPlan,
+          extend_days: extendDays,
+          reason: adjustReason.trim() || `Admin ${action.replace(/_/g, ' ')} via Subscription Management`,
         },
         token
       );
@@ -207,6 +215,24 @@ export default function AdminSubscriptionsPage() {
             placeholder="Search customer by name, email, or mobile..."
             className="flex-1 rounded-md border border-surface-border px-3 py-1.5"
           />
+          <select
+            value={adjustPlan}
+            onChange={(e) => setAdjustPlan(e.target.value as PlanCode)}
+            aria-label="Target plan for admin adjustment"
+            className="rounded-md border border-surface-border bg-white px-2.5 py-1.5"
+          >
+            <option value="free_trial">Free Trial</option>
+            <option value="basic">Basic</option>
+            <option value="standard">Standard</option>
+            <option value="premium">Premium</option>
+          </select>
+          <input
+            type="text"
+            value={adjustReason}
+            onChange={(e) => setAdjustReason(e.target.value)}
+            placeholder="Adjustment reason (recorded in audit log)..."
+            className="flex-1 rounded-md border border-surface-border px-3 py-1.5"
+          />
           <Button type="submit" size="sm" variant="outline">Search</Button>
         </form>
       </Card>
@@ -265,6 +291,9 @@ export default function AdminSubscriptionsPage() {
                     <td className="px-4 py-3 text-right space-x-1.5">
                       <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(c.user_id))}>
                         <History className="mr-1 h-3 w-3" /> Downloads
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void handleManageUser(String(c.user_id), 'activate', adjustPlan)}>
+                        Activate {adjustPlan.toUpperCase()}
                       </Button>
                       {c.account_status === 'suspended' ? (
                         <Button
@@ -361,14 +390,25 @@ export default function AdminSubscriptionsPage() {
                   </td>
                   <td className="px-4 py-3 font-mono text-[11px]">{String(s.expires_at).slice(0, 10)}</td>
                   <td className="px-4 py-3">
-                    <StatusBadge variant={s.status === 'active' ? 'success' : 'neutral'}>
-                      {String(s.status)}
-                    </StatusBadge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge variant={s.status === 'active' ? 'success' : 'neutral'}>
+                        {String(s.status)}
+                      </StatusBadge>
+                      {Boolean(s.admin_adjusted) && (
+                        <StatusBadge variant="teal">Admin-Adjusted</StatusBadge>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-1.5">
+                    <div className="flex flex-wrap justify-end gap-1.5">
                       <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(s.user_id))}>
                         History
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void handleManageUser(String(s.user_id), 'extend', undefined, 30)}>
+                        Extend +30d
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void handleManageUser(String(s.user_id), 'change_plan', adjustPlan)}>
+                        Set {adjustPlan.toUpperCase()}
                       </Button>
                       {s.status === 'active' ? (
                         <Button
@@ -381,9 +421,19 @@ export default function AdminSubscriptionsPage() {
                       ) : (
                         <Button
                           size="sm"
-                          onClick={() => void handleManageUser(String(s.user_id), 'activate', 'basic')}
+                          variant="outline"
+                          onClick={() => void handleManageUser(String(s.user_id), 'reactivate')}
                         >
-                          Activate Basic
+                          Reactivate
+                        </Button>
+                      )}
+                      {s.status !== 'cancelled' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleManageUser(String(s.user_id), 'cancel')}
+                        >
+                          Cancel
                         </Button>
                       )}
                     </div>

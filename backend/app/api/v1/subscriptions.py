@@ -174,19 +174,27 @@ def admin_get_kyc_documents(user_id: str) -> List[Dict[str, Any]]:
 def admin_download_kyc_document(
     user_id: str,
     doc_type: str,
+    download: bool = Query(default=False),
+    version_id: Optional[str] = Query(default=None),
     actor: Dict[str, Any] = Depends(require_admin),
 ):
     raw, content_type, filename = subscription_service.get_kyc_document_bytes_admin(
-        user_id, doc_type, admin_uid=actor["uid"]
+        user_id, doc_type, admin_uid=actor["uid"], version_id=version_id
     )
+    disposition = "attachment" if download else "inline"
     return Response(
         content=raw,
         media_type=content_type,
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
             "Cache-Control": "no-store",
         },
     )
+
+
+@admin_router.get("/kyc/{user_id}/profile")
+def admin_get_customer_full_profile(user_id: str) -> Dict[str, Any]:
+    return subscription_service.admin_get_customer_full_profile(user_id)
 
 
 @admin_router.post("/kyc/{user_id}/review", response_model=KycProfileRecord)
@@ -310,13 +318,14 @@ def admin_export_subscriptions_excel():
 @admin_router.post("/subscriptions/{user_id}/manage", response_model=UserSubscriptionRecord)
 def admin_manage_user_subscription(
     user_id: str,
-    action: str = Query(..., description="activate | suspend"),
+    action: str = Query(..., description="activate | extend | change_plan | suspend | reactivate | cancel"),
     plan_code: PlanCode = Query(default=PlanCode.BASIC),
     reason: str = Query(default="Administrative adjustment"),
+    extend_days: int = Query(default=30, ge=1, le=3650),
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> UserSubscriptionRecord:
     return subscription_service.admin_manual_activate_or_suspend(
-        user_id, action, plan_code, actor["uid"], reason
+        user_id, action, plan_code, actor["uid"], reason, extend_days=extend_days
     )
 
 

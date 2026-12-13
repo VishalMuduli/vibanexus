@@ -44,6 +44,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 PLANS_COL = "subscription_plans"
 KYC_COL = "user_kyc_profiles"
 KYC_DOCS_COL = "kyc_documents"
+KYC_DOC_VERSIONS_COL = "kyc_document_versions"
 OTP_COL = "mobile_otps"
 EMAIL_OTP_COL = "email_otps"
 SUBS_COL = "user_subscriptions"
@@ -53,6 +54,7 @@ QUOTAS_COL = "daily_download_quotas"
 NOTIFS_COL = "user_notifications"
 AUDIT_COL = "role_audit_logs"
 ADMIN_VERIF_LOGS_COL = "admin_verification_logs"
+ADMIN_ACTIVITY_HISTORY_COL = "admin_activity_history"
 ACCOUNT_AUDIT_COL = "account_audit_logs"
 DUPLICATE_CHECKS_COL = "duplicate_identity_checks"
 WEBHOOK_EVENTS_COL = "razorpay_webhook_events"
@@ -461,24 +463,32 @@ class SubscriptionService:
                     continue
 
         doc_key = f"{user_id}:{doc_type}"
-        firebase_service.set_document(
-            KYC_DOCS_COL,
-            doc_key,
-            {
-                "doc_key": doc_key,
-                "user_id": user_id,
-                "doc_type": doc_type,
-                "filename": file.filename,
-                "content_type": file.content_type or "application/octet-stream",
-                "size_bytes": len(content),
-                "storage_path": storage_path,
-                "encrypted": True,
-                "file_sha256": report.file_sha256,
-                "perceptual_dhash": report.perceptual_dhash,
-                "forensics_report": report.model_dump(mode="json"),
-                "uploaded_at": _now_iso(),
-            },
-        )
+        now_ts = _now_iso()
+        # Preserve previous uploaded document versions in KYC_DOC_VERSIONS_COL
+        for prev_v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL):
+            if prev_v.get("user_id") == user_id and prev_v.get("doc_type") == doc_type and prev_v.get("is_current"):
+                prev_v["is_current"] = False
+                firebase_service.set_document(KYC_DOC_VERSIONS_COL, str(prev_v["version_id"]), prev_v)
+
+        version_id = f"ver_{uuid4().hex[:10]}"
+        doc_meta = {
+            "doc_key": doc_key,
+            "version_id": version_id,
+            "user_id": user_id,
+            "doc_type": doc_type,
+            "filename": file.filename,
+            "content_type": file.content_type or "application/octet-stream",
+            "size_bytes": len(content),
+            "storage_path": storage_path,
+            "encrypted": True,
+            "is_current": True,
+            "file_sha256": report.file_sha256,
+            "perceptual_dhash": report.perceptual_dhash,
+            "forensics_report": report.model_dump(mode="json"),
+            "uploaded_at": now_ts,
+        }
+        firebase_service.set_document(KYC_DOCS_COL, doc_key, doc_meta)
+        firebase_service.set_document(KYC_DOC_VERSIONS_COL, version_id, doc_meta)
         kyc[f"{doc_type}_uploaded"] = True
         reports_map = dict(kyc.get("document_reports") or {})
         reports_map[doc_type] = report.model_dump(mode="json")
@@ -604,10 +614,19 @@ class SubscriptionService:
                 )
 
     def get_kyc_document_bytes_admin(
-        self, user_id: str, doc_type: str, admin_uid: Optional[str] = None
+        self,
+        user_id: str,
+        doc_type: str,
+        admin_uid: Optional[str] = None,
+        version_id: Optional[str] = None,
     ) -> Tuple[bytes, str, str]:
-        doc_key = f"{user_id}:{doc_type}"
-        meta = firebase_service.get_document(KYC_DOCS_COL, doc_key)
+        if version_id:
+            meta = firebase_service.get_document(KYC_DOC_VERSIONS_COL, version_id)
+            if not meta or meta.get("user_id") != user_id:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC document version not found.")
+        else:
+            doc_key = f"{user_id}:{doc_type}"
+            meta = firebase_service.get_document(KYC_DOCS_COL, doc_key)
         if not meta:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC document not found.")
         storage_path = str(meta.get("storage_path", ""))
@@ -625,7 +644,17 @@ class SubscriptionService:
         if meta.get("encrypted"):
             raw = _get_fernet().decrypt(raw)
         if admin_uid:
-            self._audit(admin_uid, f"view_kyc_document:{doc_type}", user_id, f"Admin viewed {doc_type} document.")
+            self._audit(admin_uid, f"view_kyc_document:{doc_type}", user_id, f"Admin accessed {doc_type} document.")
+            self._record_admin_activity(
+                actor_uid=admin_uid,
+                action="view_or_download_kyc_document",
+                customer_id=user_id,
+                affected_record=f"kyc_document:{doc_type}",
+                previous_value=None,
+                updated_value=str(meta.get("filename", doc_type)),
+                reason="Admin document inspection/download",
+                related_id=str(meta.get("version_id") or meta.get("doc_key") or ""),
+            )
         return raw, str(meta.get("content_type", "application/octet-stream")), str(meta.get("filename", f"{doc_type}.bin"))
 
     def get_kyc(self, user_id: str) -> Optional[KycProfileRecord]:
@@ -640,9 +669,16 @@ class SubscriptionService:
         return [self._to_kyc_record(d) for d in docs]
 
     def get_kyc_documents_admin(self, user_id: str) -> List[Dict[str, Any]]:
-        docs = [d for d in firebase_service.list_documents(KYC_DOCS_COL) if d.get("user_id") == user_id]
-        docs.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
-        return docs
+        versions = [v for v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL) if v.get("user_id") == user_id]
+        current_docs = [d for d in firebase_service.list_documents(KYC_DOCS_COL) if d.get("user_id") == user_id]
+        seen_paths = {str(v.get("storage_path")) for v in versions if v.get("storage_path")}
+        combined = list(versions)
+        for d in current_docs:
+            if str(d.get("storage_path")) not in seen_paths:
+                combined.append({**d, "is_current": True})
+        combined.sort(key=lambda d: (not bool(d.get("is_current", True)), str(d.get("uploaded_at", ""))), reverse=False)
+        combined.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
+        return combined
 
     def review_kyc(self, user_id: str, req: KycReviewRequest, admin_uid: str) -> KycProfileRecord:
         doc = firebase_service.get_document(KYC_COL, user_id)
@@ -684,6 +720,16 @@ class SubscriptionService:
             admin_uid=admin_uid,
         )
         self._audit(admin_uid, f"kyc_{decision}", user_id, req.remarks or decision)
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action=f"kyc_{decision}",
+            customer_id=user_id,
+            affected_record="user_kyc_profile",
+            previous_value=previous_status,
+            updated_value=decision,
+            reason=req.remarks or decision,
+            related_id=str(doc.get("kyc_id", "")),
+        )
         self._sync_user_kyc_status(user_id, decision)
         self._notify(user_id, f"Your KYC status has been updated to: {decision.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
@@ -739,6 +785,16 @@ class SubscriptionService:
             admin_uid=admin_uid,
         )
         self._audit(admin_uid, f"kyc_{group}_{dec}", user_id, remarks or f"{group.upper()} {dec}")
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action=f"kyc_{group}_{dec}",
+            customer_id=user_id,
+            affected_record=f"kyc_{group}_verification",
+            previous_value=previous_status,
+            updated_value=new_status,
+            reason=remarks or f"{group.upper()} {dec}",
+            related_id=str(doc.get("kyc_id", "")),
+        )
         self._sync_user_kyc_status(user_id, new_status)
         self._notify(user_id, f"Your {group.upper()} verification status has been updated to: {dec.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
@@ -1389,20 +1445,102 @@ class SubscriptionService:
         return out
 
     def admin_manual_activate_or_suspend(
-        self, user_id: str, action: str, plan_code: PlanCode, admin_uid: str, reason: str
+        self,
+        user_id: str,
+        action: str,
+        plan_code: PlanCode,
+        admin_uid: str,
+        reason: str,
+        extend_days: int = 30,
     ) -> UserSubscriptionRecord:
-        if action == "suspend":
-            sub = self.get_active_subscription(user_id)
-            if not sub:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active subscription to suspend.")
-            doc = sub.model_dump(mode="json")
-            doc["status"] = "suspended"
-            firebase_service.set_document(SUBS_COL, sub.subscription_id, doc)
-            self._audit(admin_uid, "subscription_suspended", user_id, reason)
-            return UserSubscriptionRecord(**doc)
+        act = action.strip().lower()
+        now = _now_utc()
+        now_iso = now.isoformat()
+        user_subs = [s for s in firebase_service.list_documents(SUBS_COL) if s.get("user_id") == user_id]
+        user_subs.sort(key=lambda s: str(s.get("started_at", "")), reverse=True)
+        latest_sub = user_subs[0] if user_subs else None
+
+        if act in ("suspend", "cancel", "reactivate"):
+            if not latest_sub:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No subscription found for this customer.")
+            prev_status = str(latest_sub.get("status", ""))
+            new_status = "suspended" if act == "suspend" else "cancelled" if act == "cancel" else "active"
+            latest_sub["status"] = new_status
+            latest_sub["admin_adjusted"] = True
+            latest_sub["adjustment_reason"] = reason
+            latest_sub["adjusted_by"] = admin_uid
+            latest_sub["adjusted_at"] = now_iso
+            firebase_service.set_document(SUBS_COL, str(latest_sub["subscription_id"]), latest_sub)
+            self._audit(admin_uid, f"subscription_{act}", user_id, reason)
+            self._record_admin_activity(
+                actor_uid=admin_uid,
+                action=f"subscription_{act}",
+                customer_id=user_id,
+                affected_record="user_subscription",
+                previous_value=prev_status,
+                updated_value=new_status,
+                reason=reason,
+                related_id=str(latest_sub.get("subscription_id", "")),
+            )
+            return UserSubscriptionRecord(**latest_sub)
+
+        if act == "extend":
+            if not latest_sub:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No subscription found to extend.")
+            prev_exp = str(latest_sub.get("expires_at", now_iso))
+            try:
+                base_dt = max(now, datetime.fromisoformat(prev_exp))
+            except Exception:
+                base_dt = now
+            new_exp = (base_dt + timedelta(days=max(1, extend_days))).isoformat()
+            latest_sub["expires_at"] = new_exp
+            latest_sub["status"] = "active"
+            latest_sub["admin_adjusted"] = True
+            latest_sub["adjustment_reason"] = reason
+            latest_sub["adjusted_by"] = admin_uid
+            latest_sub["adjusted_at"] = now_iso
+            firebase_service.set_document(SUBS_COL, str(latest_sub["subscription_id"]), latest_sub)
+            self._audit(admin_uid, "subscription_extended", user_id, f"+{extend_days}d: {reason}")
+            self._record_admin_activity(
+                actor_uid=admin_uid,
+                action="subscription_extended",
+                customer_id=user_id,
+                affected_record="user_subscription",
+                previous_value=prev_exp,
+                updated_value=new_exp,
+                reason=reason,
+                related_id=str(latest_sub.get("subscription_id", "")),
+            )
+            return UserSubscriptionRecord(**latest_sub)
+
+        if act == "change_plan":
+            plan = self.get_plan(plan_code)
+            if latest_sub and latest_sub.get("status") in ("active", "suspended"):
+                prev_plan = str(latest_sub.get("plan_code", ""))
+                latest_sub["plan_code"] = plan.plan_code.value
+                latest_sub["plan_name"] = plan.name
+                latest_sub["price_inr"] = plan.price_inr
+                latest_sub["daily_download_limit"] = plan.daily_download_limit
+                latest_sub["status"] = "active"
+                latest_sub["admin_adjusted"] = True
+                latest_sub["adjustment_reason"] = reason
+                latest_sub["adjusted_by"] = admin_uid
+                latest_sub["adjusted_at"] = now_iso
+                firebase_service.set_document(SUBS_COL, str(latest_sub["subscription_id"]), latest_sub)
+                self._audit(admin_uid, "subscription_plan_changed", user_id, f"{prev_plan} -> {plan.plan_code.value}: {reason}")
+                self._record_admin_activity(
+                    actor_uid=admin_uid,
+                    action="subscription_plan_changed",
+                    customer_id=user_id,
+                    affected_record="user_subscription",
+                    previous_value=prev_plan,
+                    updated_value=plan.plan_code.value,
+                    reason=reason,
+                    related_id=str(latest_sub.get("subscription_id", "")),
+                )
+                return UserSubscriptionRecord(**latest_sub)
 
         plan = self.get_plan(plan_code)
-        now = _now_utc()
         sub_id = f"sub_{uuid4().hex[:12]}"
         doc = {
             "subscription_id": sub_id,
@@ -1412,14 +1550,54 @@ class SubscriptionService:
             "price_inr": plan.price_inr,
             "daily_download_limit": plan.daily_download_limit,
             "status": "active",
-            "started_at": now.isoformat(),
+            "started_at": now_iso,
             "expires_at": (now + timedelta(days=plan.validity_days)).isoformat(),
             "activated_by": f"admin:{admin_uid}",
             "payment_transaction_id": None,
+            "admin_adjusted": True,
+            "adjustment_reason": reason,
+            "adjusted_by": admin_uid,
+            "adjusted_at": now_iso,
         }
         firebase_service.set_document(SUBS_COL, sub_id, doc)
         self._audit(admin_uid, "subscription_manual_activated", user_id, f"{plan.plan_code.value}: {reason}")
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action="subscription_manual_activated",
+            customer_id=user_id,
+            affected_record="user_subscription",
+            previous_value=latest_sub.get("plan_code") if latest_sub else None,
+            updated_value=plan.plan_code.value,
+            reason=reason,
+            related_id=sub_id,
+        )
         return UserSubscriptionRecord(**doc)
+
+    def admin_get_customer_full_profile(self, user_id: str) -> Dict[str, Any]:
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {"uid": user_id}
+        kyc_doc = firebase_service.get_document(KYC_COL, user_id)
+        kyc_rec = self._to_kyc_record(kyc_doc).model_dump(mode="json") if kyc_doc else None
+        docs = self.get_kyc_documents_admin(user_id)
+        subs = [s for s in firebase_service.list_documents(SUBS_COL) if s.get("user_id") == user_id]
+        subs.sort(key=lambda s: str(s.get("started_at", "")), reverse=True)
+        payments = [p for p in firebase_service.list_documents(PAYMENTS_COL) if p.get("user_id") == user_id]
+        payments.sort(key=lambda p: str(p.get("created_at", "")), reverse=True)
+        downloads = self.get_user_download_history(user_id)
+        verif_history = self.admin_get_kyc_history(user_id)
+        activity_history = [
+            a for a in self.admin_list_activity_history(limit=200) if a.get("customer_id") == user_id
+        ]
+        return {
+            "user_id": user_id,
+            "user": user_doc,
+            "kyc": kyc_rec,
+            "documents": docs,
+            "subscriptions": subs,
+            "payments": payments,
+            "downloads": downloads,
+            "verification_history": verif_history,
+            "activity_history": activity_history,
+        }
 
     def admin_list_customers(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         users = {u["uid"]: u for u in firebase_service.list_documents(USERS_COL) if u.get("uid")}
@@ -1773,6 +1951,44 @@ class SubscriptionService:
         firebase_service.set_document(
             NOTIFS_COL, nid, {"notification_id": nid, "user_id": user_id, "message": message, "created_at": _now_iso()}
         )
+
+    def _record_admin_activity(
+        self,
+        *,
+        actor_uid: str,
+        action: str,
+        customer_id: str,
+        affected_record: str,
+        previous_value: Any,
+        updated_value: Any,
+        reason: str,
+        related_id: Optional[str] = None,
+    ) -> None:
+        actor_doc = firebase_service.get_document(USERS_COL, actor_uid) or {}
+        actor_name = str(actor_doc.get("full_name") or actor_doc.get("email") or actor_uid)
+        hid = f"act_{uuid4().hex[:12]}"
+        firebase_service.set_document(
+            ADMIN_ACTIVITY_HISTORY_COL,
+            hid,
+            {
+                "history_id": hid,
+                "actor_uid": actor_uid,
+                "actor_name": actor_name,
+                "action": action,
+                "customer_id": customer_id,
+                "affected_record": affected_record,
+                "previous_value": previous_value,
+                "updated_value": updated_value,
+                "reason": reason,
+                "related_id": related_id,
+                "timestamp": _now_iso(),
+            },
+        )
+
+    def admin_list_activity_history(self, limit: int = 100) -> List[Dict[str, Any]]:
+        rows = firebase_service.list_documents(ADMIN_ACTIVITY_HISTORY_COL)
+        rows.sort(key=lambda r: str(r.get("timestamp", "")), reverse=True)
+        return rows[:limit]
 
     def _audit(self, actor_uid: str, action: str, target_uid: str, details: str) -> None:
         lid = f"log_{uuid4().hex[:10]}"

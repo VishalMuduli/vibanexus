@@ -295,7 +295,20 @@ async def get_activity_logs(limit: int = Query(default=30, ge=1, le=100)):
     """Combine non-sensitive resource updates and role audit logs."""
     updates = firebase_service.list_documents("resource_updates")
     audits = firebase_service.list_documents("role_audit_logs")
+    admin_hist = firebase_service.list_documents("admin_activity_history")
     combined: List[Dict[str, Any]] = []
+    for h in admin_hist:
+        combined.append(
+            {
+                "id": h.get("history_id"),
+                "actor": f"{h.get('actor_name', h.get('actor_uid', 'admin'))} ({h.get('actor_uid', '')})",
+                "action": h.get("action"),
+                "module": h.get("affected_record", "Customer & Admin"),
+                "target_id": h.get("customer_id"),
+                "details": f"Customer: {h.get('customer_id')} | {h.get('previous_value')} → {h.get('updated_value')} | Reason: {h.get('reason')}",
+                "timestamp": h.get("timestamp"),
+            }
+        )
     for u in updates:
         combined.append(
             {
