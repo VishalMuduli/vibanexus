@@ -178,7 +178,21 @@ export default function AdminKycVerificationPage() {
     if (next) {
       try {
         const token = (await user?.getIdToken()) || undefined;
-        setAllCustomers(await apiClient.adminKycAndSubs.listCustomers(undefined, token));
+        const customers = await apiClient.adminKycAndSubs.listCustomers(undefined, token);
+        setAllCustomers(customers);
+        const docEntries = await Promise.all(
+          customers.map(async (c) => {
+            const uid = String(c.user_id || '');
+            if (!uid) return [uid, []] as const;
+            try {
+              const docs = await apiClient.adminKycAndSubs.getKycDocs(uid, token);
+              return [uid, docs] as const;
+            } catch {
+              return [uid, []] as const;
+            }
+          })
+        );
+        setSelectedDocs((prev) => ({ ...prev, ...Object.fromEntries(docEntries) }));
       } catch (err) {
         setError(err instanceof ApiClientError ? err.message : 'Unable to load customer database records.');
       }
@@ -241,6 +255,7 @@ export default function AdminKycVerificationPage() {
                   <th className="px-3 py-2">Customer</th>
                   <th className="px-3 py-2">Contact</th>
                   <th className="px-3 py-2">Aadhaar / PAN</th>
+                  <th className="px-3 py-2">Uploaded Documents</th>
                   <th className="px-3 py-2">KYC Status</th>
                   <th className="px-3 py-2">Subscription &amp; Quota</th>
                   <th className="px-3 py-2">Account</th>
@@ -260,6 +275,24 @@ export default function AdminKycVerificationPage() {
                     <td className="px-3 py-2 font-mono text-[11px]">
                       <p>{String(c.masked_aadhaar || '—')}</p>
                       <p>{String(c.masked_pan || '—')}</p>
+                    </td>
+                    <td className="px-3 py-2">
+                      {(selectedDocs[String(c.user_id)] || []).length === 0 ? (
+                        <span className="text-[11px] text-ink-muted">None</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {(selectedDocs[String(c.user_id)] || []).map((d) => (
+                            <button
+                              key={d.doc_type}
+                              type="button"
+                              onClick={() => void handleViewEncryptedDoc(String(c.user_id), d.doc_type, d.filename)}
+                              className="rounded border border-surface-border bg-white px-2 py-0.5 text-[11px] font-medium text-navy hover:border-teal"
+                            >
+                              {d.doc_type.replace(/_/g, ' ')}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <StatusBadge variant={c.kyc_status === 'approved' ? 'success' : c.kyc_status === 'rejected' || c.kyc_status === 'suspended' ? 'danger' : 'warning'}>
