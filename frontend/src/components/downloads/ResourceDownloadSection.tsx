@@ -34,7 +34,8 @@ function formatBytes(bytes?: number | null): string {
 }
 
 export function ResourceDownloadSection({ resourceId }: Props) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  const isAdmin = Boolean(user && (role === 'admin' || role === 'super_admin'));
   const [files, setFiles] = useState<PublicDownloadableFileItem[]>([]);
   const [permission, setPermission] = useState<DownloadPermissionState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,10 +109,14 @@ export function ResourceDownloadSection({ resourceId }: Props) {
           <FileCheck2 className="h-4 w-4 text-teal" />
           <h2 className="text-sm font-semibold text-navy">Verified Resource Files & Download</h2>
         </div>
-        {permission && permission.download_allowed && (
-          <StatusBadge variant="success">
-            Remaining Today: {permission.remaining_today} / {permission.daily_limit}
-          </StatusBadge>
+        {isAdmin ? (
+          <StatusBadge variant="success">Admin Unlimited Access</StatusBadge>
+        ) : (
+          permission && permission.download_allowed && (
+            <StatusBadge variant="success">
+              Remaining Today: {permission.remaining_today} / {permission.daily_limit}
+            </StatusBadge>
+          )
         )}
       </div>
 
@@ -124,7 +129,7 @@ export function ResourceDownloadSection({ resourceId }: Props) {
         </div>
       )}
 
-      {user && permission && !permission.download_allowed && (
+      {user && !isAdmin && permission && !permission.download_allowed && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
           <div className="flex items-start gap-2">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
@@ -227,7 +232,7 @@ export function ResourceDownloadSection({ resourceId }: Props) {
                 {item.downloadable ? (
                   <button
                     type="button"
-                    disabled={isBusy || Boolean(user && permission && !permission.download_allowed)}
+                    disabled={isBusy || (!isAdmin && Boolean(user && permission && !permission.download_allowed))}
                     onClick={() => handleDownload(item, key)}
                     className="inline-flex items-center gap-1.5 rounded-md bg-navy px-3.5 py-2 text-xs font-medium text-white hover:bg-navy-light disabled:cursor-not-allowed disabled:opacity-50"
                   >

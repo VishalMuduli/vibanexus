@@ -141,6 +141,19 @@ def evaluate_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> KycProf
 
 @public_router.get("/kyc/download-permission")
 def get_my_download_permission(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    if user.get("admin") or user.get("super_admin") or user.get("role") in ("admin", "super_admin"):
+        return {
+            "download_allowed": True,
+            "kyc_status": "approved",
+            "account_status": "active",
+            "subscription_active": True,
+            "subscription_expired": False,
+            "plan_code": "admin_unlimited",
+            "daily_limit": 999999,
+            "downloads_used_today": 0,
+            "remaining_today": 999999,
+            "reasons": [],
+        }
     return subscription_service.check_download_permission(user["uid"])
 
 
