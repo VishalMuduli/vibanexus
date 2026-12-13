@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from typing import Any, Dict, List, Optional
 
 from app.core.security import require_admin, require_super_admin
@@ -136,6 +136,30 @@ def admin_upload_history() -> List[FileUploadLogRecord]:
 @admin_router.get("/{file_id}", response_model=ResourceFileRecord)
 def admin_get_file(file_id: str) -> ResourceFileRecord:
     return file_storage_service.get_file(file_id)
+
+
+@admin_router.get("/{file_id}/download")
+def admin_download_file(
+    file_id: str,
+    download: bool = Query(default=False),
+) -> Response:
+    """Stream an uploaded file for authorized administrator preview or download."""
+    frec = file_storage_service.get_file(file_id)
+    raw = file_storage_service.get_file_bytes(
+        file_id,
+        frec.storage_path if frec.storage_provider == "firebase_storage" else None,
+    )
+    if raw is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stored file bytes are unavailable.")
+    disposition = "attachment" if download else "inline"
+    return Response(
+        content=raw,
+        media_type=frec.mime_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{frec.original_filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @admin_router.put("/{file_id}", response_model=ResourceFileRecord)

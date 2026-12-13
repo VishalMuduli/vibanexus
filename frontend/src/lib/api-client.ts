@@ -1096,8 +1096,6 @@ export const apiClient = {
       const q = pdfPassword ? `?pdf_password=${encodeURIComponent(pdfPassword)}` : '';
       return request<KycProfileRecord>(`/kyc/upload/${docType}${q}`, { method: 'POST', token, body: fd });
     },
-    evaluate: (token?: string) =>
-      request<KycProfileRecord>('/kyc/evaluate', { method: 'POST', token }),
     getDownloadPermission: (token?: string) =>
       request<{
         download_allowed: boolean;
@@ -1141,11 +1139,6 @@ export const apiClient = {
         method: 'POST',
         token,
         body: JSON.stringify(payload),
-      }),
-    reEvaluateKyc: (userId: string, token?: string) =>
-      request<KycProfileRecord>(`/admin/kyc/${userId}/re-evaluate`, {
-        method: 'POST',
-        token,
       }),
     listSubscriptions: (q?: string, token?: string) =>
       request<Array<Record<string, unknown>>>(

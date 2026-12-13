@@ -1,1 +1,97 @@
-{"system_health_logs": {"hc_24e753f4dc": {"health_check_id": "hc_24e753f4dc", "component": "backend_api", "status": "ready", "checked_at": "2026-12-13T17:08:01.250464+00:00", "duration": 0.0, "error_code": null}}}
+{
+  "system_health_logs": {
+    "hc_24e753f4dc": {
+      "health_check_id": "hc_24e753f4dc",
+      "component": "backend_api",
+      "status": "ready",
+      "checked_at": "2026-12-13T17:08:01.250464+00:00",
+      "duration": 0.0,
+      "error_code": null
+    }
+  },
+  "subscription_plans": {
+    "free_trial": {
+      "plan_code": "free_trial",
+      "name": "Free Trial",
+      "price_inr": 0,
+      "validity_days": 14,
+      "daily_download_limit": 1,
+      "is_active": true,
+      "description": "14-day introductory trial after Admin KYC approval (1 file/day)."
+    },
+    "basic": {
+      "plan_code": "basic",
+      "name": "Basic",
+      "price_inr": 349,
+      "validity_days": 45,
+      "daily_download_limit": 3,
+      "is_active": true,
+      "description": "45 days validity with up to 3 verified file downloads per day."
+    },
+    "standard": {
+      "plan_code": "standard",
+      "name": "Standard",
+      "price_inr": 699,
+      "validity_days": 90,
+      "daily_download_limit": 5,
+      "is_active": true,
+      "description": "3 months validity with up to 5 verified file downloads per day."
+    },
+    "premium": {
+      "plan_code": "premium",
+      "name": "Premium",
+      "price_inr": 2499,
+      "validity_days": 365,
+      "daily_download_limit": 10,
+      "is_active": true,
+      "description": "1 year validity with up to 10 verified file downloads per day."
+    }
+  },
+  "user_kyc_profiles": {},
+  "mobile_otps": {},
+  "email_otps": {},
+  "user_notifications": {},
+  "duplicate_identity_checks": {
+    "dup_e54ad5bd896b": {
+      "alert_id": "dup_e54ad5bd896b",
+      "attempted_user_id": "u_p40_2",
+      "matched_user_id": "u_p40_1",
+      "match_reasons": [
+        "aadhaar",
+        "pan"
+      ],
+      "attempted_email": "asha2@example.com",
+      "masked_aadhaar": "XXXX-XXXX-0123",
+      "masked_pan": "ABXXX1234F",
+      "detected_at": "2026-12-13T17:22:46.867718+00:00"
+    }
+  },
+  "users": {},
+  "admin_kyc_notifications": {},
+  "admin_verification_logs": {},
+  "account_audit_logs": {
+    "log_494b7e4005": {
+      "audit_id": "log_494b7e4005",
+      "actor_uid": "adm_1",
+      "action": "kyc_approved",
+      "target_uid": "u_p40_1",
+      "details": "OK",
+      "timestamp": "2026-12-13T17:22:46.869694+00:00"
+    }
+  },
+  "admin_activity_history": {
+    "act_68f9094e5de1": {
+      "history_id": "act_68f9094e5de1",
+      "actor_uid": "adm_1",
+      "actor_name": "adm_1",
+      "action": "kyc_approved",
+      "customer_id": "u_p40_1",
+      "affected_record": "user_kyc_profile",
+      "previous_value": "processing",
+      "updated_value": "approved",
+      "reason": "OK",
+      "related_id": "kyc_2a4991105ddd",
+      "timestamp": "2026-12-13T17:22:46.870134+00:00"
+    }
+  }
+}

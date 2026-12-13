@@ -136,12 +136,6 @@ async def upload_kyc_document(
     return subscription_service.sanitize_kyc_for_customer(rec) or rec
 
 
-@public_router.post("/kyc/evaluate", response_model=KycProfileRecord)
-def evaluate_my_kyc(user: Dict[str, Any] = Depends(get_current_user)) -> KycProfileRecord:
-    rec = subscription_service.evaluate_kyc_documents(user["uid"], actor_uid=user["uid"])
-    return subscription_service.sanitize_kyc_for_customer(rec) or rec
-
-
 @public_router.get("/kyc/download-permission")
 def get_my_download_permission(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
     if user.get("admin") or user.get("super_admin") or user.get("role") in ("admin", "super_admin"):
@@ -244,7 +238,8 @@ def admin_review_kyc(
     payload: KycReviewRequest,
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> KycProfileRecord:
-    return subscription_service.review_kyc(user_id, payload, actor["uid"])
+    admin_name = str(actor.get("name") or actor.get("email") or actor["uid"])
+    return subscription_service.review_kyc(user_id, payload, actor["uid"], admin_name=admin_name)
 
 
 @admin_router.post("/kyc/{user_id}/verify-document/{doc_group}", response_model=KycProfileRecord)
@@ -261,14 +256,6 @@ def admin_verify_kyc_document_group(
         remarks=payload.remarks,
         admin_uid=actor["uid"],
     )
-
-
-@admin_router.post("/kyc/{user_id}/re-evaluate", response_model=KycProfileRecord)
-def admin_re_evaluate_kyc(
-    user_id: str,
-    actor: Dict[str, Any] = Depends(require_admin),
-) -> KycProfileRecord:
-    return subscription_service.evaluate_kyc_documents(user_id, actor_uid=actor["uid"])
 
 
 @admin_router.get("/kyc/{user_id}/history")

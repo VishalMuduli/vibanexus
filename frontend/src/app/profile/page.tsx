@@ -264,7 +264,6 @@ function ProfileContent() {
         }
       }
 
-      await apiClient.kyc.evaluate(token);
       await loadAccountData();
       setKycMsg(
         'Your identity documents have been submitted successfully and are awaiting verification. Your documents will be reviewed by our team within 24 hours.'

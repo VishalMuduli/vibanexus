@@ -18,6 +18,10 @@ function AdminUsersContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [kycFilter, setKycFilter] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
+  const [subscriptionFilter, setSubscriptionFilter] = useState('');
+  const [sortBy, setSortBy] = useState<'name' | 'downloads' | 'recent'>('recent');
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -177,21 +181,43 @@ function AdminUsersContent() {
     }
   };
 
-  const filtered = customers.filter((c) => {
-    const kyc = String(c.kyc_status || 'not_submitted').toLowerCase();
-    const acct = String(c.account_status || 'active').toLowerCase();
-    if (kycFilter) {
-      if (kycFilter === 'pending_verification') {
-        if (!['pending_verification', 'manual_review_required', 'processing', 'documents_submitted'].includes(kyc)) {
+  const filtered = customers
+    .filter((c) => {
+      const kyc = String(c.kyc_status || 'not_submitted').toLowerCase();
+      const acct = String(c.account_status || 'active').toLowerCase();
+      const subStatus = String(c.subscription_status || 'none').toLowerCase();
+      if (kycFilter) {
+        if (kycFilter === 'pending_verification') {
+          if (!['pending_verification', 'manual_review_required', 'processing', 'documents_submitted'].includes(kyc)) {
+            return false;
+          }
+        } else if (kyc !== kycFilter) {
           return false;
         }
-      } else if (kyc !== kycFilter) {
-        return false;
       }
-    }
-    if (accountFilter && acct !== accountFilter) return false;
-    return true;
-  });
+      if (accountFilter && acct !== accountFilter) return false;
+      if (subscriptionFilter) {
+        if (subscriptionFilter === 'none') {
+          if (subStatus !== 'none' && subStatus !== '' && subStatus !== 'null') return false;
+        } else if (subStatus !== subscriptionFilter) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'name') {
+        return String(a.full_name || '').localeCompare(String(b.full_name || ''));
+      }
+      if (sortBy === 'downloads') {
+        return Number(b.downloads_used_today || 0) - Number(a.downloads_used_today || 0);
+      }
+      return 0;
+    });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedCustomers = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="space-y-6">
@@ -236,13 +262,41 @@ function AdminUsersContent() {
         </select>
         <select
           value={accountFilter}
-          onChange={(e) => setAccountFilter(e.target.value)}
+          onChange={(e) => {
+            setAccountFilter(e.target.value);
+            setPage(1);
+          }}
           aria-label="Filter by Account Status"
           className="rounded-md border border-surface-border px-3 py-1.5"
         >
           <option value="">All Account Statuses</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
+        </select>
+        <select
+          value={subscriptionFilter}
+          onChange={(e) => {
+            setSubscriptionFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by Subscription Status"
+          className="rounded-md border border-surface-border px-3 py-1.5"
+        >
+          <option value="">All Subscriptions</option>
+          <option value="active">Active</option>
+          <option value="expired">Expired</option>
+          <option value="suspended">Suspended</option>
+          <option value="none">No Subscription</option>
+        </select>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as 'name' | 'downloads' | 'recent')}
+          aria-label="Sort Customers"
+          className="rounded-md border border-surface-border px-3 py-1.5"
+        >
+          <option value="recent">Default Order</option>
+          <option value="name">Name (A–Z)</option>
+          <option value="downloads">Downloads Today</option>
         </select>
         <input
           type="text"
@@ -272,7 +326,7 @@ function AdminUsersContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-border">
-              {filtered.map((c) => {
+              {pagedCustomers.map((c) => {
                 const uid = String(c.user_id);
                 const kycStatus = String(c.kyc_status || 'not_submitted');
                 const acctStatus = String(c.account_status || 'active');
@@ -348,6 +402,19 @@ function AdminUsersContent() {
               })}
             </tbody>
           </table>
+          <div className="flex items-center justify-between border-t border-surface-border px-4 py-3 text-xs text-ink-muted">
+            <span>
+              Showing {pagedCustomers.length} of {filtered.length} customers (Page {safePage} of {totalPages})
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                Previous
+              </Button>
+              <Button size="sm" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+                Next
+              </Button>
+            </div>
+          </div>
         </Card>
       )}
 

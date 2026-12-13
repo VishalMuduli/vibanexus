@@ -17,7 +17,6 @@ from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import get_settings
 from app.models.subscription import (
-    DocumentForensicsReport,
     KycProfileRecord,
     KycReviewRequest,
     KycStatus,
@@ -31,13 +30,41 @@ from app.models.subscription import (
     UserDashboardSummary,
     UserSubscriptionRecord,
 )
-from app.services.document_verification_engine import (
-    document_verification_engine,
-    hamming_distance_hex,
-    verify_verhoeff,
-)
 from app.services.firebase_service import firebase_service
 from app.services.upload_config_service import upload_config_service
+
+_VERHOEFF_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+    (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8),
+    (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2),
+    (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+    (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+_VERHOEFF_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+    (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0),
+    (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5),
+    (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+
+
+def verify_verhoeff(num: str) -> bool:
+    digits = re.sub(r"\D", "", num or "")
+    if len(digits) != 12:
+        return False
+    c = 0
+    for i, ch in enumerate(reversed(digits)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(ch)]]
+    return c == 0
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -450,49 +477,19 @@ class SubscriptionService:
 
         self._validate_and_scan_kyc_bytes(filename, content)
 
-        # Run AI/ML Document Authenticity, OCR, Quality & Forensics Analysis (never consumes download credits)
-        try:
-            report = document_verification_engine.analyze_document(
-                doc_type=doc_type,
-                filename=filename,
-                content=content,
-                pdf_password=pdf_password,
-            )
-        except Exception:
-            report = DocumentForensicsReport(
-                doc_type=doc_type,
-                detected_class=doc_type,
-                class_confidence=0.0,
-                ocr_status="error",
-                ocr_confidence=0.0,
-                quality_passed=True,
-                layout_valid=True,
-                file_sha256=hashlib.sha256(content).hexdigest(),
-                risk_indicators=["analysis_fallback_manual_review"],
-                analyzed_at=_now_iso(),
-            )
+        file_sha256 = hashlib.sha256(content).hexdigest()
 
-        # Duplicate document detection across other users (SHA-256 & perceptual dHash)
+        # Duplicate document detection across other users (SHA-256)
         dup_users: List[str] = []
         for existing_doc in firebase_service.list_documents(KYC_DOCS_COL):
             other_uid = existing_doc.get("user_id")
             if not other_uid or other_uid == user_id:
                 continue
             other_sha = existing_doc.get("file_sha256")
-            other_dhash = existing_doc.get("perceptual_dhash")
-            if other_sha and other_sha == report.file_sha256:
+            if other_sha and other_sha == file_sha256:
                 dup_users.append(str(other_uid))
-            elif report.perceptual_dhash and other_dhash:
-                try:
-                    if hamming_distance_hex(report.perceptual_dhash, other_dhash) <= 6:
-                        dup_users.append(str(other_uid))
-                except Exception:
-                    pass
         if dup_users:
             dup_users = list(dict.fromkeys(dup_users))
-            report.duplicate_doc_detected = True
-            report.duplicate_user_ids = dup_users
-            report.risk_indicators.append("reused_document_across_accounts")
             alert_id = f"dup_{uuid4().hex[:12]}"
             firebase_service.set_document(
                 DUPLICATE_CHECKS_COL,
@@ -547,108 +544,22 @@ class SubscriptionService:
             "storage_path": storage_path,
             "encrypted": True,
             "is_current": True,
-            "file_sha256": report.file_sha256,
-            "perceptual_dhash": report.perceptual_dhash,
-            "forensics_report": report.model_dump(mode="json"),
+            "file_sha256": file_sha256,
             "uploaded_at": now_ts,
         }
         firebase_service.set_document(KYC_DOCS_COL, doc_key, doc_meta)
         firebase_service.set_document(KYC_DOC_VERSIONS_COL, version_id, doc_meta)
         kyc[f"{doc_type}_uploaded"] = True
-        reports_map = dict(kyc.get("document_reports") or {})
-        reports_map[doc_type] = report.model_dump(mode="json")
-        kyc["document_reports"] = reports_map
-        kyc["updated_at"] = _now_iso()
+        if str(kyc.get("status") or "") not in (KycStatus.APPROVED.value, KycStatus.SUSPENDED.value):
+            kyc["status"] = KycStatus.PENDING_VERIFICATION.value
+        kyc["duplicate_alert"] = bool(dup_users or kyc.get("duplicate_alert"))
+        kyc["updated_at"] = now_ts
         firebase_service.set_document(KYC_COL, user_id, kyc)
-
-        return self.evaluate_kyc_documents(user_id)
-
-    def evaluate_kyc_documents(
-        self,
-        user_id: str,
-        actor_uid: str = "ai_verification_engine",
-        include_internal_ai: bool = True,
-    ) -> KycProfileRecord:
-        """Run cross-document matching, authoritative checks, fraud scoring, and decision engine."""
-        kyc = firebase_service.get_document(KYC_COL, user_id)
-        if not kyc:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC profile not found.")
-
-        raw_reports = dict(kyc.get("document_reports") or {})
-        parsed_reports: Dict[str, DocumentForensicsReport] = {}
-        dup_doc_users: List[str] = []
-        for k, v in raw_reports.items():
-            try:
-                rep = DocumentForensicsReport(**v)
-                parsed_reports[k] = rep
-                if rep.duplicate_doc_detected:
-                    dup_doc_users.extend(rep.duplicate_user_ids)
-            except Exception:
-                pass
-
-        dup_identity = any(
-            a.get("attempted_user_id") == user_id for a in firebase_service.list_documents(DUPLICATE_CHECKS_COL)
-        )
-
-        eval_result = document_verification_engine.evaluate_application(
-            kyc_doc=kyc,
-            reports=parsed_reports,
-            duplicate_doc_users=list(dict.fromkeys(dup_doc_users)),
-            duplicate_identity_alert=dup_identity,
-        )
-
-        previous_status = str(kyc.get("status", KycStatus.PROCESSING.value))
-        # Preserve admin-suspended state if already suspended
-        if previous_status == KycStatus.SUSPENDED.value:
-            new_status = KycStatus.SUSPENDED.value
-        else:
-            new_status = eval_result["status"]
-
-        kyc["status"] = new_status
-        kyc["risk_score"] = eval_result["risk_score"]
-        kyc["risk_level"] = eval_result["risk_level"]
-        kyc["risk_indicators"] = eval_result["risk_indicators"]
-        kyc["decision_reasons"] = eval_result["decision_reasons"]
-        kyc["ai_explanation"] = eval_result["ai_explanation"]
-        kyc["ocr_status"] = eval_result["ocr_status"]
-        kyc["authenticity_status"] = eval_result["authenticity_status"]
-        kyc["aadhaar_verification_result"] = eval_result["aadhaar_verification_result"]
-        kyc["pan_verification_result"] = eval_result["pan_verification_result"]
-        kyc["aadhaar_official_status"] = eval_result["aadhaar_official_status"]
-        kyc["pan_official_status"] = eval_result["pan_official_status"]
-        kyc["duplicate_alert"] = bool(dup_identity or dup_doc_users)
-        kyc["cross_document_match"] = eval_result["cross_document_match"]
-        kyc["document_reports"] = eval_result["document_reports"]
-        kyc["evaluated_at"] = eval_result["evaluated_at"]
-        kyc["updated_at"] = _now_iso()
-        firebase_service.set_document(KYC_COL, user_id, kyc)
-
-        if new_status == KycStatus.APPROVED.value:
-            self._set_user_account_status(user_id, "active")
-
-        has_uploaded_docs = any(
-            bool(kyc.get(flag))
-            for flag in (
-                "aadhaar_front_uploaded",
-                "aadhaar_back_uploaded",
-                "e_aadhaar_uploaded",
-                "pan_card_uploaded",
-                "e_pan_uploaded",
-            )
-        )
-        if has_uploaded_docs and new_status in _PENDING_REVIEW_STATUSES:
+        self._sync_user_kyc_status(user_id, str(kyc["status"]))
+        if str(kyc["status"]) in _PENDING_REVIEW_STATUSES:
             self._upsert_admin_kyc_notification(kyc)
 
-        self._log_admin_verification(
-            user_id=user_id,
-            kyc_id=str(kyc.get("kyc_id", "")),
-            previous_status=previous_status,
-            new_status=new_status,
-            decision=new_status,
-            remarks=eval_result["ai_explanation"][:500],
-            admin_uid=actor_uid,
-        )
-        return self._to_kyc_record(kyc, include_internal_ai=include_internal_ai)
+        return self._to_kyc_record(kyc, include_internal_ai=False)
 
     def _validate_and_scan_kyc_bytes(self, filename: str, content: bytes) -> None:
         """Verify file magic bytes match extension and scan for embedded scripts/malware signatures."""
@@ -872,7 +783,13 @@ class SubscriptionService:
         normalized.sort(key=lambda d: str(d.get("uploaded_at", "")), reverse=True)
         return normalized
 
-    def review_kyc(self, user_id: str, req: KycReviewRequest, admin_uid: str) -> KycProfileRecord:
+    def review_kyc(
+        self,
+        user_id: str,
+        req: KycReviewRequest,
+        admin_uid: str,
+        admin_name: Optional[str] = None,
+    ) -> KycProfileRecord:
         doc = firebase_service.get_document(KYC_COL, user_id)
         if not doc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC profile not found.")
@@ -884,11 +801,23 @@ class SubscriptionService:
             KycStatus.SUSPENDED.value,
         ):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid KYC review decision.")
+        clean_remarks = (req.remarks or "").strip()
+        if decision in (
+            KycStatus.REJECTED.value,
+            KycStatus.RESUBMISSION_REQUIRED.value,
+            KycStatus.SUSPENDED.value,
+        ) and not clean_remarks:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A valid reason/remarks is required when rejecting, requesting resubmission, or suspending.",
+            )
         previous_status = str(doc.get("status", KycStatus.PENDING_VERIFICATION.value))
         now = _now_iso()
         doc["status"] = decision
-        doc["rejection_remarks"] = req.remarks
+        doc["rejection_remarks"] = clean_remarks or None
         doc["reviewed_by"] = admin_uid
+        if admin_name:
+            doc["reviewed_by_name"] = admin_name
         doc["reviewed_at"] = now
         doc["updated_at"] = now
 
@@ -940,6 +869,8 @@ class SubscriptionService:
             related_id=str(doc.get("kyc_id", "")),
         )
         self._sync_user_kyc_status(user_id, decision)
+        if decision == KycStatus.APPROVED.value:
+            self._ensure_free_trial_on_approval(user_id)
         self._notify(user_id, f"Your KYC status has been updated to: {decision.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
 
@@ -960,6 +891,12 @@ class SubscriptionService:
         dec = decision.strip().lower()
         if dec not in ("approved", "rejected", "resubmission_required"):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid document verification decision.")
+        clean_remarks = (remarks or "").strip()
+        if dec in ("rejected", "resubmission_required") and not clean_remarks:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A valid reason/remarks is required when rejecting or requesting document resubmission.",
+            )
 
         previous_status = str(doc.get("status", KycStatus.PENDING_VERIFICATION.value))
         now = _now_iso()
@@ -968,8 +905,8 @@ class SubscriptionService:
         doc["reviewed_by"] = admin_uid
         doc["reviewed_at"] = now
         doc["updated_at"] = now
-        if remarks:
-            doc["rejection_remarks"] = remarks
+        if clean_remarks:
+            doc["rejection_remarks"] = clean_remarks
 
         aadhaar_res = str(doc.get("aadhaar_verification_result") or "").lower()
         pan_res = str(doc.get("pan_verification_result") or "").lower()
@@ -979,7 +916,7 @@ class SubscriptionService:
             doc["status"] = KycStatus.APPROVED.value
             self._set_user_account_status(user_id, "active")
         else:
-            doc["status"] = KycStatus.MANUAL_REVIEW_REQUIRED.value
+            doc["status"] = KycStatus.PENDING_VERIFICATION.value
 
         new_status = str(doc["status"])
         tx_ops: List[tuple] = [(KYC_COL, user_id, doc)]
@@ -1021,6 +958,8 @@ class SubscriptionService:
             related_id=str(doc.get("kyc_id", "")),
         )
         self._sync_user_kyc_status(user_id, new_status)
+        if new_status == KycStatus.APPROVED.value:
+            self._ensure_free_trial_on_approval(user_id)
         self._notify(user_id, f"Your {group.upper()} verification status has been updated to: {dec.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
 
@@ -2299,23 +2238,12 @@ class SubscriptionService:
             cleaned["decision_reasons"] = []
 
         if include_internal_ai and isinstance(cleaned.get("document_reports"), dict):
-            safe_reports: Dict[str, Any] = {}
-            for rkey, rval in cleaned["document_reports"].items():
-                if isinstance(rval, dict):
-                    try:
-                        safe_reports[str(rkey)] = DocumentForensicsReport(**rval).model_dump(mode="json")
-                    except Exception:
-                        continue
-            cleaned["document_reports"] = safe_reports
+            cleaned["document_reports"] = {}
         elif cleaned.get("document_reports") is None:
             cleaned["document_reports"] = {}
 
         if include_internal_ai and cleaned.get("cross_document_match") is not None:
-            try:
-                from app.models.subscription import CrossDocumentMatchResult
-                CrossDocumentMatchResult(**cleaned["cross_document_match"])
-            except Exception:
-                cleaned["cross_document_match"] = None
+            cleaned["cross_document_match"] = None
 
         return KycProfileRecord(**cleaned)
 

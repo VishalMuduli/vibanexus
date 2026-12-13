@@ -22,6 +22,10 @@ function AdminKycVerificationContent() {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [docTypeFilter, setDocTypeFilter] = useState<'all' | 'aadhaar' | 'pan'>('all');
   const [remarks, setRemarks] = useState('');
+  const [cardRemarks, setCardRemarks] = useState<Record<string, string>>({});
+  const [cardFieldErrors, setCardFieldErrors] = useState<Record<string, string>>({});
+  const [submittingUid, setSubmittingUid] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [selectedDocs, setSelectedDocs] = useState<
     Record<
       string,
@@ -173,11 +177,18 @@ function AdminKycVerificationContent() {
     docGroup: 'aadhaar' | 'pan',
     decision: 'approved' | 'rejected' | 'resubmission_required'
   ) => {
-    if ((decision === 'rejected' || decision === 'resubmission_required') && !remarks.trim()) {
-      setError('Please enter an administrative reason/remarks before rejecting or requesting resubmission.');
+    const activeRemarks = (cardRemarks[userId] ?? remarks).trim();
+    if ((decision === 'rejected' || decision === 'resubmission_required') && !activeRemarks) {
+      setCardFieldErrors((prev) => ({
+        ...prev,
+        [userId]: 'Please enter a valid reason/remarks before rejecting or requesting resubmission.',
+      }));
       return;
     }
+    setCardFieldErrors((prev) => ({ ...prev, [userId]: '' }));
     setError(null);
+    setActionSuccess(null);
+    setSubmittingUid(userId);
     try {
       const token = (await user?.getIdToken()) || undefined;
       await apiClient.adminKycAndSubs.verifyDocGroup(
@@ -185,59 +196,70 @@ function AdminKycVerificationContent() {
         docGroup,
         {
           decision,
-          remarks: remarks.trim() || `${docGroup.toUpperCase()} ${decision.replace(/_/g, ' ')}`,
+          remarks: activeRemarks || (decision === 'approved' ? `${docGroup.toUpperCase()} approved` : undefined),
         },
         token
       );
+      setCardRemarks((prev) => ({ ...prev, [userId]: '' }));
+      setActionSuccess(`${docGroup.toUpperCase()} updated to ${decision.replace(/_/g, ' ')}.`);
       window.dispatchEvent(new Event('viba:kyc-notifications-refresh'));
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to process document verification.');
+    } finally {
+      setSubmittingUid(null);
     }
   };
 
   const handleDecision = async (userId: string, decision: 'approved' | 'rejected' | 'resubmission_required' | 'suspended') => {
-    if ((decision === 'rejected' || decision === 'resubmission_required' || decision === 'suspended') && !remarks.trim()) {
-      setError('Please enter a mandatory reason/remarks before rejecting, requesting resubmission, or suspending.');
+    const activeRemarks = (cardRemarks[userId] ?? remarks).trim();
+    if ((decision === 'rejected' || decision === 'resubmission_required' || decision === 'suspended') && !activeRemarks) {
+      setCardFieldErrors((prev) => ({
+        ...prev,
+        [userId]: 'Please enter a valid reason/remarks before rejecting, requesting resubmission, or suspending.',
+      }));
       return;
     }
+    setCardFieldErrors((prev) => ({ ...prev, [userId]: '' }));
     setError(null);
+    setActionSuccess(null);
+    setSubmittingUid(userId);
     try {
       const token = (await user?.getIdToken()) || undefined;
       await apiClient.adminKycAndSubs.reviewKyc(
         userId,
         {
           decision,
-          remarks: remarks.trim() || decision.replace(/_/g, ' '),
+          remarks: activeRemarks || (decision === 'approved' ? 'Approved by Admin' : undefined),
         },
         token
       );
+      setCardRemarks((prev) => ({ ...prev, [userId]: '' }));
+      setActionSuccess(`KYC status updated to ${decision.replace(/_/g, ' ')}.`);
       window.dispatchEvent(new Event('viba:kyc-notifications-refresh'));
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'KYC review failed.');
+    } finally {
+      setSubmittingUid(null);
     }
   };
 
   const handleReactivate = async (userId: string) => {
+    const activeRemarks = (cardRemarks[userId] ?? remarks).trim();
     setError(null);
+    setActionSuccess(null);
+    setSubmittingUid(userId);
     try {
       const token = (await user?.getIdToken()) || undefined;
-      await apiClient.adminKycAndSubs.reactivateCustomer(userId, remarks.trim() || 'Account reactivated by Admin', token);
+      await apiClient.adminKycAndSubs.reactivateCustomer(userId, activeRemarks || 'Account reactivated by Admin', token);
+      setCardRemarks((prev) => ({ ...prev, [userId]: '' }));
+      setActionSuccess('Customer account reactivated.');
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Account reactivation failed.');
-    }
-  };
-
-  const handleReEvaluate = async (userId: string) => {
-    setError(null);
-    try {
-      const token = (await user?.getIdToken()) || undefined;
-      await apiClient.adminKycAndSubs.reEvaluateKyc(userId, token);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'AI re-evaluation failed.');
+    } finally {
+      setSubmittingUid(null);
     }
   };
 
@@ -294,9 +316,9 @@ function AdminKycVerificationContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-navy">Admin AI Verification &amp; KYC Monitoring</h1>
+        <h1 className="text-2xl font-bold text-navy">Admin Identity Verification Management</h1>
         <p className="mt-1 text-xs text-ink-muted">
-          AI/ML-assisted Aadhaar &amp; PAN authenticity analysis, fraud risk scoring, duplicate identity detection, and manual review decisions.
+          Manual administrator review of customer Aadhaar &amp; PAN submissions, duplicate identity alerts, document inspection, and verification decisions.
         </p>
       </div>
 
@@ -460,10 +482,13 @@ function AdminKycVerificationContent() {
       )}
 
       {error && <ErrorMessage message={error} onRetry={load} />}
+      {actionSuccess && (
+        <Card className="border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{actionSuccess}</Card>
+      )}
 
       {loading ? (
         <p className="text-sm text-ink-muted">Loading KYC requests...</p>
-      ) : items.length === 0 ? (
+      ) : error ? null : items.length === 0 ? (
         <EmptyState title="No KYC Requests Found" description="No user KYC profiles match the selected status." />
       ) : (
         <div className="space-y-3">
@@ -527,62 +552,22 @@ function AdminKycVerificationContent() {
                     Docs: Aadhaar Front ({k.aadhaar_front_uploaded ? 'Yes' : 'No'}), Back ({k.aadhaar_back_uploaded ? 'Yes' : 'No'}), e-Aadhaar ({k.e_aadhaar_uploaded ? 'Yes' : 'No'}), PAN ({k.pan_card_uploaded ? 'Yes' : 'No'}), e-PAN ({k.e_pan_uploaded ? 'Yes' : 'No'}), Photo ({k.photo_uploaded ? 'Yes' : 'No'})
                   </p>
 
-                  {/* AI/ML Verification & Fraud Monitoring Panel */}
-                  <div className="mt-3 grid gap-2 rounded-lg border border-surface-border bg-surface-muted p-3 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-3 grid gap-2 rounded-lg border border-surface-border bg-surface-muted p-3 text-[11px] sm:grid-cols-3">
                     <div>
-                      <span className="text-ink-muted">Risk Score &amp; Level</span>
-                      <p className="font-semibold text-navy">
-                        {typeof k.risk_score === 'number' ? `${k.risk_score}/100` : 'N/A'} ({(k.risk_level || 'low').toUpperCase()})
-                      </p>
+                      <span className="text-ink-muted">Aadhaar Verification Status</span>
+                      <p className="font-medium text-navy">{k.aadhaar_verification_result || 'pending'}</p>
                     </div>
                     <div>
-                      <span className="text-ink-muted">OCR Extraction Status</span>
-                      <p className="font-semibold text-navy">{k.ocr_status || 'pending'}</p>
+                      <span className="text-ink-muted">PAN Verification Status</span>
+                      <p className="font-medium text-navy">{k.pan_verification_result || 'pending'}</p>
                     </div>
                     <div>
-                      <span className="text-ink-muted">Document Authenticity</span>
-                      <p className="font-semibold text-navy">{k.authenticity_status || 'pending'}</p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">Aadhaar Verification Result</span>
-                      <p className="font-medium text-navy">{k.aadhaar_verification_result || 'not_evaluated'}</p>
-                      <p className="text-[10px] text-ink-muted">Official: {k.aadhaar_official_status || 'not_checked'}</p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">PAN Verification Result</span>
-                      <p className="font-medium text-navy">{k.pan_verification_result || 'not_evaluated'}</p>
-                      <p className="text-[10px] text-ink-muted">Official: {k.pan_official_status || 'not_checked'}</p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">Duplicate Identity Alert</span>
+                      <span className="text-ink-muted">Duplicate Identity Check</span>
                       <p className={k.duplicate_alert ? 'font-bold text-red-600' : 'font-semibold text-emerald-700'}>
                         {k.duplicate_alert ? 'ALERT: Duplicate Detected' : 'Clear (Unique Identity)'}
                       </p>
                     </div>
                   </div>
-
-                  {k.cross_document_match && (
-                    <p className="mt-2 text-[11px] text-navy">
-                      <span className="font-semibold">Cross-Document Match:</span> Name={k.cross_document_match.name_match_level} ({k.cross_document_match.name_similarity}), DOB={k.cross_document_match.dob_match}, Classification={k.cross_document_match.classification_consistent ? 'Consistent' : 'Incomplete/Mismatch'}
-                    </p>
-                  )}
-
-                  {k.risk_indicators && k.risk_indicators.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {k.risk_indicators.map((ind) => (
-                        <span key={ind} className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] text-amber-900">
-                          {ind}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {k.ai_explanation && (
-                    <p className="mt-2 rounded border border-slate-200 bg-white p-2 text-[11px] text-slate-700">
-                      <span className="font-semibold text-navy">AI Explanation: </span>
-                      {k.ai_explanation}
-                    </p>
-                  )}
 
                   {k.reviewed_at && (
                     <p className="mt-1 text-[11px] text-ink-muted">
@@ -592,43 +577,59 @@ function AdminKycVerificationContent() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => void handleReEvaluate(k.user_id)}>
-                    Re-run AI Check
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleInspectDocs(k.user_id)}>
-                    Inspect Docs
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleOpenFullProfile(k.user_id)}>
-                    Full Profile
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleViewHistory(k.user_id)}>
-                    History
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleVerifyDocGroup(k.user_id, 'aadhaar', 'approved')}>
-                    Approve Aadhaar
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleVerifyDocGroup(k.user_id, 'pan', 'approved')}>
-                    Approve PAN
-                  </Button>
-                  <Button size="sm" onClick={() => void handleDecision(k.user_id, 'approved')}>
-                    Approve Complete KYC
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'resubmission_required')}>
-                    Request Resubmit
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'rejected')}>
-                    Reject
-                  </Button>
-                  {k.status === 'suspended' ? (
-                    <Button size="sm" variant="outline" onClick={() => void handleReactivate(k.user_id)}>
-                      Reactivate
-                    </Button>
-                  ) : (
-                    <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'suspended')}>
-                      Suspend
-                    </Button>
+                <div className="w-full space-y-2 border-t border-surface-border pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={cardRemarks[k.user_id] ?? ''}
+                      onChange={(e) => {
+                        setCardRemarks((prev) => ({ ...prev, [k.user_id]: e.target.value }));
+                        if (cardFieldErrors[k.user_id]) {
+                          setCardFieldErrors((prev) => ({ ...prev, [k.user_id]: '' }));
+                        }
+                      }}
+                      placeholder="Enter reason/remarks (required for Reject, Resubmit, or Suspend)..."
+                      className="min-w-[260px] flex-1 rounded-md border border-surface-border px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  {cardFieldErrors[k.user_id] && (
+                    <p className="text-[11px] font-medium text-red-600">{cardFieldErrors[k.user_id]}</p>
                   )}
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" onClick={() => void handleInspectDocs(k.user_id)}>
+                      Inspect Docs
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void handleOpenFullProfile(k.user_id)}>
+                      Full Profile
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void handleViewHistory(k.user_id)}>
+                      History
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleVerifyDocGroup(k.user_id, 'aadhaar', 'approved')}>
+                      Approve Aadhaar
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleVerifyDocGroup(k.user_id, 'pan', 'approved')}>
+                      Approve PAN
+                    </Button>
+                    <Button size="sm" disabled={submittingUid === k.user_id} onClick={() => void handleDecision(k.user_id, 'approved')}>
+                      Approve Complete KYC
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleDecision(k.user_id, 'resubmission_required')}>
+                      Request Resubmit
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleDecision(k.user_id, 'rejected')}>
+                      Reject
+                    </Button>
+                    {k.status === 'suspended' ? (
+                      <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleReactivate(k.user_id)}>
+                        Reactivate
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" disabled={submittingUid === k.user_id} onClick={() => void handleDecision(k.user_id, 'suspended')}>
+                        Suspend
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
 
