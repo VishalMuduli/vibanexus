@@ -56,13 +56,13 @@ export default function UserSubscriptionDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/dashboard/identity-verification">
+          <Link href="/profile?tab=verification">
             <Button variant="outline" size="sm">Upload Identity Documents</Button>
           </Link>
-          <Link href="/dashboard/verification-status">
+          <Link href="/profile?tab=verification">
             <Button variant="outline" size="sm">Verification Status</Button>
           </Link>
-          <Link href="/dashboard/subscription">
+          <Link href="/profile?tab=subscription">
             <Button size="sm">Purchase / Renew Plan</Button>
           </Link>
         </div>
@@ -93,7 +93,7 @@ export default function UserSubscriptionDashboardPage() {
                   )}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Link href="/dashboard/identity-verification">
+                  <Link href="/profile?tab=verification">
                     <Button size="sm" variant="outline">Upload Documents</Button>
                   </Link>
                 </div>
@@ -117,7 +117,7 @@ export default function UserSubscriptionDashboardPage() {
                   )}
                 </div>
                 <div className="mt-3">
-                  <Link href="/dashboard/subscription">
+                  <Link href="/profile?tab=subscription">
                     <Button size="sm">{data.subscription ? 'Upgrade / Renew Subscription' : 'Purchase Subscription'}</Button>
                   </Link>
                 </div>
@@ -157,7 +157,7 @@ export default function UserSubscriptionDashboardPage() {
                   </div>
                 </div>
                 <div className="mt-3">
-                  <Link href="/dashboard/verification-status" className="text-xs font-medium text-teal hover:underline">
+                  <Link href="/profile?tab=verification" className="text-xs font-medium text-teal hover:underline">
                     View Verification Details →
                   </Link>
                 </div>

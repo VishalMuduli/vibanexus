@@ -157,14 +157,14 @@ export function ResourceDownloadSection({ resourceId }: Props) {
           </div>
           {permission.kyc_status !== 'approved' ? (
             <Link
-              href="/dashboard/identity-verification"
+              href="/profile?tab=verification"
               className="rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-light"
             >
               Upload Identity Documents
             </Link>
           ) : !permission.subscription_active ? (
             <Link
-              href="/dashboard/subscription"
+              href="/profile?tab=subscription"
               className="rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-light"
             >
               {permission.subscription_expired ? 'Renew Subscription' : 'Purchase Subscription'}

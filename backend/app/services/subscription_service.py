@@ -642,9 +642,12 @@ class SubscriptionService:
         return self._to_kyc_record(doc)
 
     def _set_user_account_status(self, user_id: str, account_status: str) -> None:
+        now = _now_iso()
         user_doc = firebase_service.get_document(USERS_COL, user_id) or {"uid": user_id}
+        user_doc.setdefault("email", "")
+        user_doc.setdefault("created_at", now)
         user_doc["account_status"] = account_status
-        user_doc["updated_at"] = _now_iso()
+        user_doc["updated_at"] = now
         firebase_service.set_document(USERS_COL, user_id, user_doc)
 
     def _suspend_active_subscriptions(self, user_id: str) -> None:
@@ -1625,18 +1628,6 @@ class SubscriptionService:
     def _audit(self, actor_uid: str, action: str, target_uid: str, details: str) -> None:
         lid = f"log_{uuid4().hex[:10]}"
         ts = _now_iso()
-        firebase_service.set_document(
-            AUDIT_COL,
-            lid,
-            {
-                "log_id": lid,
-                "actor_uid": actor_uid,
-                "target_uid": target_uid,
-                "previous_role": action,
-                "new_role": details,
-                "timestamp": ts,
-            },
-        )
         firebase_service.set_document(
             ACCOUNT_AUDIT_COL,
             lid,
