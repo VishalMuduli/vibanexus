@@ -553,9 +553,8 @@ function ProfileContent() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
-                    isActive ? 'bg-navy text-white' : 'text-ink hover:bg-surface-muted hover:text-navy'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors ${isActive ? 'bg-navy text-white' : 'text-ink hover:bg-surface-muted hover:text-navy'
+                    }`}
                 >
                   <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-teal-light' : 'text-teal'}`} />
                   {t.label}
@@ -861,15 +860,14 @@ function ProfileContent() {
               )}
 
               <Card className="flex flex-wrap items-center gap-2 p-4 text-xs">
-                <span className="font-semibold text-navy">Razorpay Payment Method:</span>
+                <span className="font-semibold text-navy">Payment Method:</span>
                 {(['upi', 'debit_card', 'credit_card', 'net_banking'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setPaymentMethod(m)}
-                    className={`rounded border px-2.5 py-1 font-medium ${
-                      paymentMethod === m ? 'border-navy bg-navy text-white' : 'border-surface-border bg-white text-ink'
-                    }`}
+                    className={`rounded border px-2.5 py-1 font-medium ${paymentMethod === m ? 'border-navy bg-navy text-white' : 'border-surface-border bg-white text-ink'
+                      }`}
                   >
                     {m.replace('_', ' ').toUpperCase()}
                   </button>
