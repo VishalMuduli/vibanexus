@@ -262,10 +262,35 @@ export default function AdminSubscriptionsPage() {
                     </td>
                     <td className="px-4 py-3">{String(c.plan_name)} ({String(c.subscription_status)})</td>
                     <td className="px-4 py-3 font-mono">{String(c.downloads_used_today)} / {String(c.daily_download_limit)}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right space-x-1.5">
                       <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(c.user_id))}>
                         <History className="mr-1 h-3 w-3" /> Downloads
                       </Button>
+                      {c.account_status === 'suspended' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            const token = (await user?.getIdToken()) || undefined;
+                            await apiClient.adminKycAndSubs.reactivateCustomer(String(c.user_id), 'Reactivated from Admin Subscriptions', token);
+                            await load();
+                          }}
+                        >
+                          Reactivate
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            const token = (await user?.getIdToken()) || undefined;
+                            await apiClient.adminKycAndSubs.suspendCustomer(String(c.user_id), 'Suspended from Admin Subscriptions', token);
+                            await load();
+                          }}
+                        >
+                          Suspend
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

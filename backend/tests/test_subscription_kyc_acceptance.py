@@ -230,3 +230,143 @@ def test_mandatory_14_acceptance_scenarios(monkeypatch):
     zf = zipfile.ZipFile(io.BytesIO(xlsx_resp.content))
     assert "xl/worksheets/sheet1.xml" in zf.namelist()
     assert "xl/worksheets/sheet2.xml" in zf.namelist()
+
+
+def test_webhook_idempotency_refund_security_and_suspension(monkeypatch):
+    import hashlib
+    import hmac
+    import json
+    from app.core.config import get_settings
+
+    # Exact daily limit message check
+    u_lim = "accept_exact_msg"
+    _create_verified_user(u_lim, "9666666661", "lim@example.com", "666677778881", "ABCDE6661F")
+    subscription_service.activate_free_trial(u_lim)
+    subscription_service.reserve_download_quota(u_lim, "res_1", "dl_lim_1")
+    subscription_service.commit_download_quota(u_lim, "dl_lim_1", "res_1")
+    try:
+        subscription_service.reserve_download_quota(u_lim, "res_1", "dl_lim_2")
+        assert False, "Should block 2nd download"
+    except HTTPException as exc:
+        assert exc.status_code == 429
+        assert exc.detail == "You have reached your daily download limit. Your download access will reset at 12:00 AM IST."
+
+    # Duplicate identity alert logged
+    try:
+        subscription_service.submit_kyc(
+            "accept_dup_alert",
+            KycSubmissionRequest(
+                full_name="Dup Alert",
+                mobile_number="9666666669",
+                email="dupalert@example.com",
+                aadhaar_or_vid="666677778881",
+                pan_number="ABCDE6661F",
+            ),
+        )
+        assert False
+    except HTTPException as exc:
+        assert exc.status_code == 409
+    alerts = client.get("/api/v1/admin/duplicate-alerts", headers=ADMIN_HEADERS).json()
+    assert any(a.get("attempted_user_id") == "accept_dup_alert" for a in alerts)
+
+    # Malware / invalid magic-byte KYC upload rejected
+    user_headers = {"Authorization": "Bearer dev-user-token"}
+    if not subscription_service.get_kyc("dev-user"):
+        _create_verified_user("dev-user", "9876543210", "aarav@example.com", "123456789012", "ABCDE1234F")
+    bad_png = client.post(
+        "/api/v1/kyc/upload/pan_card",
+        headers=user_headers,
+        files={"file": ("evil.png", b"MZ\x90\x00<script>alert(1)</script>", "image/png")},
+    )
+    assert bad_png.status_code == 400
+
+    # Admin verification history & suspend/reactivate
+    susp = client.post(
+        "/api/v1/admin/customers/accept_exact_msg/suspend",
+        headers=ADMIN_HEADERS,
+        json={"reason": "Suspicious activity"},
+    )
+    assert susp.status_code == 200
+    assert susp.json()["account_status"] == "suspended"
+    hist = client.get("/api/v1/admin/kyc/accept_exact_msg/history", headers=ADMIN_HEADERS).json()
+    assert any(h.get("decision") == "suspended" for h in hist)
+    react = client.post(
+        "/api/v1/admin/customers/accept_exact_msg/reactivate",
+        headers=ADMIN_HEADERS,
+        json={"reason": "Cleared"},
+    )
+    assert react.status_code == 200
+    assert react.json()["account_status"] == "active"
+
+    # Razorpay webhook signature verification, idempotency, payment.failed, and refund
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "test_wh_secret_123")
+    get_settings.cache_clear()
+
+    from app.models.subscription import PaymentMethod, PaymentOrderRequest
+
+    ord_rec = subscription_service.create_payment_order(
+        u_lim, PaymentOrderRequest(plan_code=PlanCode.BASIC, payment_method=PaymentMethod.UPI)
+    )
+    subscription_service.attach_razorpay_order_id(ord_rec["order_id"], "order_rzp_test_1")
+
+    wh_body = json.dumps(
+        {
+            "event": "payment.captured",
+            "payload": {"payment": {"entity": {"id": "pay_rzp_test_1", "order_id": "order_rzp_test_1"}}},
+        }
+    ).encode("utf-8")
+    good_sig = hmac.new(b"test_wh_secret_123", wh_body, hashlib.sha256).hexdigest()
+
+    # Bad signature rejected
+    bad_wh = client.post(
+        "/api/v1/razorpay/webhook",
+        content=wh_body,
+        headers={"X-Razorpay-Signature": "bad_sig", "Content-Type": "application/json"},
+    )
+    assert bad_wh.status_code == 400
+
+    # Valid signature activates subscription
+    ok_wh = client.post(
+        "/api/v1/razorpay/webhook",
+        content=wh_body,
+        headers={
+            "X-Razorpay-Signature": good_sig,
+            "X-Razorpay-Event-Id": "evt_test_1",
+            "Content-Type": "application/json",
+        },
+    )
+    assert ok_wh.status_code == 200
+    assert ok_wh.json()["status"] == "processed"
+    assert subscription_service.get_active_subscription(u_lim).plan_code == PlanCode.BASIC
+
+    # Duplicate webhook event is ignored idempotently
+    dup_wh = client.post(
+        "/api/v1/razorpay/webhook",
+        content=wh_body,
+        headers={
+            "X-Razorpay-Signature": good_sig,
+            "X-Razorpay-Event-Id": "evt_test_1",
+            "Content-Type": "application/json",
+        },
+    )
+    assert dup_wh.status_code == 200
+    assert dup_wh.json()["status"] == "duplicate_ignored"
+
+    # Admin refund workflow (mock Razorpay SDK client for synthetic payment ID)
+    class _FakePaymentApi:
+        def refund(self, payment_id, data):
+            return {"id": "rfnd_mock_1", "payment_id": payment_id, "amount": data["amount"]}
+
+    class _FakeRazorpayClient:
+        def __init__(self, auth=None):
+            self.payment = _FakePaymentApi()
+
+    monkeypatch.setattr("razorpay.Client", _FakeRazorpayClient)
+    rfnd = client.post(
+        "/api/v1/admin/payments/pay_rzp_test_1/refund",
+        headers=ADMIN_HEADERS,
+        json={"reason": "Test refund"},
+    )
+    assert rfnd.status_code == 200
+    assert rfnd.json()["transaction"]["payment_status"] == "refunded"
+    get_settings.cache_clear()

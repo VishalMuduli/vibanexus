@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # Razorpay Payment Gateway
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
 
     # Server-side Super Admin Allowlist (never exposed to public frontend)
     SUPER_ADMIN_EMAILS: str = "mudulivishal6@gmail.com"

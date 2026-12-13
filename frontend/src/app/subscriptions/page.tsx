@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Script from 'next/script';
 import { CheckCircle2, CreditCard, ShieldCheck } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
@@ -39,6 +40,7 @@ declare global {
 
 export default function SubscriptionsPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'debit_card' | 'credit_card' | 'net_banking'>('upi');
   const [processingPlan, setProcessingPlan] = useState<PlanCode | null>(null);
@@ -83,12 +85,6 @@ export default function SubscriptionsPage() {
       return;
     }
 
-    const razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-    if (!razorpayKey) {
-      setError('Razorpay Key ID is not configured. Set NEXT_PUBLIC_RAZORPAY_KEY_ID in .env.local.');
-      return;
-    }
-
     if (!window.Razorpay) {
       setError('Razorpay Checkout script is still loading. Please try again in a moment.');
       return;
@@ -106,6 +102,13 @@ export default function SubscriptionsPage() {
         },
         token
       );
+
+      const razorpayKey = order.key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!razorpayKey) {
+        setProcessingPlan(null);
+        setError('Razorpay Key ID is not configured. Set RAZORPAY_KEY_ID on the server or NEXT_PUBLIC_RAZORPAY_KEY_ID in .env.local.');
+        return;
+      }
 
       const rzp = new window.Razorpay({
         key: razorpayKey,
@@ -139,14 +142,20 @@ export default function SubscriptionsPage() {
               token
             );
             if (verified.subscription && verified.payment) {
-              setStatusMsg(
-                `Payment verified! Receipt ${verified.payment.receipt_number}. ${verified.subscription.plan_name} active until ${verified.subscription.expires_at.slice(0, 10)}.`
-              );
+              const qs = new URLSearchParams({
+                plan: verified.subscription.plan_name,
+                receipt: verified.payment.receipt_number || '',
+                payment_id: verified.razorpay_payment_id,
+                expires_at: verified.subscription.expires_at,
+              });
+              router.push(`/subscriptions/payment-success?${qs.toString()}`);
             } else {
               setStatusMsg(`Payment verified! Payment ID: ${verified.razorpay_payment_id}`);
             }
           } catch (verifyErr) {
-            setError(verifyErr instanceof ApiClientError ? verifyErr.message : 'Payment signature verification failed.');
+            const msg = verifyErr instanceof ApiClientError ? verifyErr.message : 'Payment signature verification failed.';
+            setError(msg);
+            router.push(`/subscriptions/payment-failed?reason=${encodeURIComponent(msg)}&order_id=${encodeURIComponent(order.order_id)}`);
           } finally {
             setProcessingPlan(null);
           }
@@ -155,7 +164,9 @@ export default function SubscriptionsPage() {
 
       rzp.on('payment.failed', (resp: RazorpayFailedResponse) => {
         setProcessingPlan(null);
-        setError(resp?.error?.description || resp?.error?.reason || 'Razorpay payment failed.');
+        const desc = resp?.error?.description || resp?.error?.reason || 'Razorpay payment failed.';
+        setError(desc);
+        router.push(`/subscriptions/payment-failed?reason=${encodeURIComponent(desc)}&order_id=${encodeURIComponent(order.order_id)}`);
       });
 
       rzp.open();
@@ -263,6 +274,52 @@ export default function SubscriptionsPage() {
           ))}
         </div>
       )}
+
+      {/* Subscription Comparison Table */}
+      <Card className="mt-8 overflow-x-auto p-6">
+        <h2 className="mb-4 text-base font-bold text-navy">Subscription Plan Comparison</h2>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-surface-border text-ink-muted">
+              <th className="py-2 pr-4 font-semibold">Feature</th>
+              <th className="py-2 px-3 font-semibold text-navy">Free Trial</th>
+              <th className="py-2 px-3 font-semibold text-navy">Basic</th>
+              <th className="py-2 px-3 font-semibold text-navy">Standard</th>
+              <th className="py-2 pl-3 font-semibold text-navy">Premium</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-surface-border text-navy">
+            <tr>
+              <td className="py-2.5 pr-4 font-medium">Price</td>
+              <td className="py-2.5 px-3">Free</td>
+              <td className="py-2.5 px-3">₹349</td>
+              <td className="py-2.5 px-3">₹699</td>
+              <td className="py-2.5 pl-3">₹2,499</td>
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-4 font-medium">Validity</td>
+              <td className="py-2.5 px-3">14 Days</td>
+              <td className="py-2.5 px-3">45 Days</td>
+              <td className="py-2.5 px-3">3 Months</td>
+              <td className="py-2.5 pl-3">1 Year</td>
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-4 font-medium">Downloads / Day</td>
+              <td className="py-2.5 px-3">1</td>
+              <td className="py-2.5 px-3">3</td>
+              <td className="py-2.5 px-3">5</td>
+              <td className="py-2.5 pl-3">10</td>
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-4 font-medium">Identity Verification</td>
+              <td className="py-2.5 px-3">Required</td>
+              <td className="py-2.5 px-3">Required</td>
+              <td className="py-2.5 px-3">Required</td>
+              <td className="py-2.5 pl-3">Required</td>
+            </tr>
+          </tbody>
+        </table>
+      </Card>
     </div>
   );
 }

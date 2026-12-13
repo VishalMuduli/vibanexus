@@ -16,6 +16,7 @@ class KycStatus(str, Enum):
     APPROVED = "approved"
     REJECTED = "rejected"
     RESUBMISSION_REQUIRED = "resubmission_required"
+    SUSPENDED = "suspended"
 
 
 class PaymentMethod(str, Enum):
@@ -69,8 +70,17 @@ class KycProfileRecord(BaseModel):
 
 
 class KycReviewRequest(BaseModel):
-    decision: str  # approved | rejected | resubmission_required
+    decision: str  # approved | rejected | resubmission_required | suspended
     remarks: Optional[str] = None
+
+
+class AccountActionRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class RefundRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+    amount_inr: Optional[int] = Field(default=None, ge=1)
 
 
 class PaymentOrderRequest(BaseModel):
@@ -92,8 +102,13 @@ class PaymentTransactionRecord(BaseModel):
     plan_code: PlanCode
     amount_inr: int
     payment_method: PaymentMethod
-    payment_status: str  # paid | failed | pending
+    payment_status: str  # paid | failed | pending | refunded
     receipt_number: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
+    refund_id: Optional[str] = None
+    refund_reason: Optional[str] = None
+    refunded_at: Optional[str] = None
     created_at: str
 
 
@@ -104,16 +119,25 @@ class UserSubscriptionRecord(BaseModel):
     plan_name: str
     price_inr: int
     daily_download_limit: int
-    status: str  # active | expired | suspended
+    status: str  # active | expired | suspended | superseded | refunded
     started_at: str
     expires_at: str
     activated_by: str = "system"
     payment_transaction_id: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    razorpay_payment_id: Optional[str] = None
 
 
 class UserDashboardSummary(BaseModel):
     user_id: str
     kyc_status: KycStatus
+    kyc_profile: Optional[KycProfileRecord] = None
+    masked_aadhaar: Optional[str] = None
+    masked_pan: Optional[str] = None
+    account_status: str = "active"
+    full_name: str = ""
+    email: str = ""
+    mobile_number: str = ""
     free_trial_used: bool
     subscription: Optional[UserSubscriptionRecord] = None
     daily_limit: int = 0

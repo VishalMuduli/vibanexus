@@ -770,7 +770,8 @@ export type KycStatus =
   | 'pending_verification'
   | 'approved'
   | 'rejected'
-  | 'resubmission_required';
+  | 'resubmission_required'
+  | 'suspended';
 
 export interface SubscriptionPlanConfig {
   plan_code: PlanCode;
@@ -815,6 +816,11 @@ export interface PaymentTransactionRecord {
   payment_method: string;
   payment_status: string;
   receipt_number?: string | null;
+  razorpay_order_id?: string | null;
+  razorpay_payment_id?: string | null;
+  refund_id?: string | null;
+  refund_reason?: string | null;
+  refunded_at?: string | null;
   created_at: string;
 }
 
@@ -830,11 +836,20 @@ export interface UserSubscriptionRecord {
   expires_at: string;
   activated_by: string;
   payment_transaction_id?: string | null;
+  razorpay_order_id?: string | null;
+  razorpay_payment_id?: string | null;
 }
 
 export interface UserDashboardSummary {
   user_id: string;
   kyc_status: KycStatus;
+  kyc_profile?: KycProfileRecord | null;
+  masked_aadhaar?: string | null;
+  masked_pan?: string | null;
+  account_status?: string;
+  full_name?: string;
+  email?: string;
+  mobile_number?: string;
   free_trial_used: boolean;
   subscription?: UserSubscriptionRecord | null;
   daily_limit: number;

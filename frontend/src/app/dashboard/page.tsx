@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, Download, FileText, Receipt, ShieldCheck } from 'lucide-react';
+import { Bell, Compass, Download, FileText, Lock, Receipt, ShieldCheck, User } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import type { UserDashboardSummary } from '@/types';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
@@ -74,12 +74,18 @@ export default function UserSubscriptionDashboardPage() {
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card className="p-4">
-                <p className="text-xs text-ink-muted">KYC Verification</p>
+                <p className="text-xs text-ink-muted">Account Verification</p>
                 <div className="mt-2">
-                  <StatusBadge variant={data.kyc_status === 'approved' ? 'success' : 'warning'}>
+                  <StatusBadge variant={data.kyc_status === 'approved' ? 'success' : data.kyc_status === 'rejected' || data.kyc_status === 'suspended' ? 'danger' : 'warning'}>
                     <ShieldCheck className="mr-1 h-3 w-3" /> {data.kyc_status.replace(/_/g, ' ').toUpperCase()}
                   </StatusBadge>
                 </div>
+                {(data.masked_aadhaar || data.masked_pan) && (
+                  <div className="mt-2 space-y-0.5 font-mono text-[11px] text-ink-muted">
+                    {data.masked_aadhaar && <p>Aadhaar: {data.masked_aadhaar}</p>}
+                    {data.masked_pan && <p>PAN: {data.masked_pan}</p>}
+                  </div>
+                )}
               </Card>
 
               <Card className="p-4">
@@ -89,8 +95,10 @@ export default function UserSubscriptionDashboardPage() {
                 </p>
                 {data.subscription && (
                   <div className="mt-1 space-y-0.5 text-[11px] text-ink-muted">
-                    <p>Start: {data.subscription.started_at.slice(0, 10)}</p>
-                    <p>Expires: {data.subscription.expires_at.slice(0, 10)}</p>
+                    <p>Amount Paid: ₹{data.subscription.price_inr}</p>
+                    <p>Activated: {data.subscription.started_at.slice(0, 10)}</p>
+                    <p>Expires: {data.subscription.expires_at.slice(0, 10)} ({Math.max(0, Math.ceil((new Date(data.subscription.expires_at).getTime() - Date.now()) / 86400000))}d left)</p>
+                    <p>Status: <strong className="text-navy">{data.subscription.status.toUpperCase()}</strong></p>
                   </div>
                 )}
               </Card>
@@ -100,6 +108,7 @@ export default function UserSubscriptionDashboardPage() {
                 <p className="mt-1 text-2xl font-bold text-navy">
                   {data.downloads_used_today} / {data.daily_limit}
                 </p>
+                <p className="mt-1 text-[11px] text-ink-muted">Daily limit: {data.daily_limit} file(s)</p>
               </Card>
 
               <Card className="p-4">
@@ -113,9 +122,51 @@ export default function UserSubscriptionDashboardPage() {
               </Card>
             </div>
 
+            <div className="grid gap-4 md:grid-cols-3">
+              <Card className="p-4 text-xs">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+                  <User className="h-4 w-4 text-teal" /> My Profile
+                </h2>
+                <div className="mt-2 space-y-1 text-ink-muted">
+                  <p>Name: <strong className="text-navy">{data.full_name || '—'}</strong></p>
+                  <p>Email: <strong className="text-navy">{data.email || '—'}</strong></p>
+                  <p>Mobile: <strong className="text-navy">{data.mobile_number || '—'}</strong></p>
+                </div>
+                <div className="mt-3">
+                  <Link href="/profile" className="font-medium text-teal hover:underline">Manage Profile →</Link>
+                </div>
+              </Card>
+
+              <Card className="p-4 text-xs">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+                  <Compass className="h-4 w-4 text-teal" /> Available GIS Resources
+                </h2>
+                <p className="mt-2 text-ink-muted">
+                  Browse Survey of India Toposheets, Shapefiles, GeoJSON, GeoTIFF, DEM, and PDF maps.
+                </p>
+                <div className="mt-3 flex gap-3">
+                  <Link href="/explore" className="font-medium text-teal hover:underline">Explore Catalogue →</Link>
+                  <Link href="/download-history" className="font-medium text-navy hover:underline">Download History →</Link>
+                </div>
+              </Card>
+
+              <Card className="p-4 text-xs">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+                  <Lock className="h-4 w-4 text-teal" /> Account Security
+                </h2>
+                <div className="mt-2 space-y-1 text-ink-muted">
+                  <p>Account Status: <strong className="text-navy">{(data.account_status || 'active').toUpperCase()}</strong></p>
+                  <p>Identity Lock: <strong className="text-navy">{data.kyc_status === 'approved' ? 'Verified & Locked' : 'Pending'}</strong></p>
+                </div>
+                <div className="mt-3">
+                  <Link href="/account-settings" className="font-medium text-teal hover:underline">Security Settings →</Link>
+                </div>
+              </Card>
+            </div>
+
             {data.subscription && data.remaining_today === 0 && (
               <Card className="border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                Daily download limit reached ({data.daily_limit} file(s)/day). Your quota will reset automatically at 12:00 AM IST.
+                You have reached your daily download limit. Your download access will reset at 12:00 AM IST.
               </Card>
             )}
 

@@ -7,12 +7,14 @@ from fastapi.responses import StreamingResponse
 
 from app.core.security import get_current_user, require_admin, require_super_admin
 from app.models.subscription import (
+    AccountActionRequest,
     KycProfileRecord,
     KycReviewRequest,
     KycSubmissionRequest,
     PaymentOrderRequest,
     PaymentVerifyRequest,
     PlanCode,
+    RefundRequest,
     SubscriptionPlanConfig,
     UserDashboardSummary,
     UserSubscriptionRecord,
@@ -159,6 +161,61 @@ def admin_review_kyc(
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> KycProfileRecord:
     return subscription_service.review_kyc(user_id, payload, actor["uid"])
+
+
+@admin_router.get("/kyc/{user_id}/history")
+def admin_kyc_history(user_id: str) -> List[Dict[str, Any]]:
+    return subscription_service.admin_get_kyc_history(user_id)
+
+
+@admin_router.get("/verification-logs")
+def admin_verification_logs() -> List[Dict[str, Any]]:
+    return subscription_service.admin_list_verification_logs()
+
+
+@admin_router.get("/duplicate-alerts")
+def admin_duplicate_alerts() -> List[Dict[str, Any]]:
+    return subscription_service.admin_list_duplicate_alerts()
+
+
+@admin_router.post("/customers/{user_id}/suspend")
+def admin_suspend_customer(
+    user_id: str,
+    payload: AccountActionRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return subscription_service.suspend_customer_account(user_id, payload.reason, actor["uid"])
+
+
+@admin_router.post("/customers/{user_id}/reactivate")
+def admin_reactivate_customer(
+    user_id: str,
+    payload: AccountActionRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return subscription_service.reactivate_customer_account(user_id, payload.reason, actor["uid"])
+
+
+@admin_router.post("/payments/{transaction_id}/refund")
+def admin_refund_payment(
+    transaction_id: str,
+    payload: RefundRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    from app.core.config import get_settings
+    import razorpay as rzp_sdk
+
+    settings = get_settings()
+    rzp_client = None
+    if (settings.RAZORPAY_KEY_ID or "").strip() and (settings.RAZORPAY_KEY_SECRET or "").strip():
+        rzp_client = rzp_sdk.Client(auth=(settings.RAZORPAY_KEY_ID.strip(), settings.RAZORPAY_KEY_SECRET.strip()))
+    return subscription_service.admin_issue_refund(
+        transaction_id=transaction_id,
+        reason=payload.reason,
+        admin_uid=actor["uid"],
+        amount_inr=payload.amount_inr,
+        razorpay_client=rzp_client,
+    )
 
 
 @admin_router.get("/subscriptions")

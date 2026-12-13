@@ -934,6 +934,7 @@ export const apiClient = {
         amount: number;
         currency: string;
         receipt?: string;
+        key_id?: string;
         internal_order_id?: string;
       }>('/create-order', {
         method: 'POST',
@@ -1067,6 +1068,30 @@ export const apiClient = {
     updatePlan: (planCode: PlanCode, payload: SubscriptionPlanConfig, token?: string) =>
       request<SubscriptionPlanConfig>(`/admin/subscriptions/plans/${planCode}`, {
         method: 'PUT',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    getKycHistory: (userId: string, token?: string) =>
+      request<Array<Record<string, unknown>>>(`/admin/kyc/${encodeURIComponent(userId)}/history`, { token }),
+    listVerificationLogs: (token?: string) =>
+      request<Array<Record<string, unknown>>>('/admin/verification-logs', { token }),
+    listDuplicateAlerts: (token?: string) =>
+      request<Array<Record<string, unknown>>>('/admin/duplicate-alerts', { token }),
+    suspendCustomer: (userId: string, reason: string, token?: string) =>
+      request<Record<string, unknown>>(`/admin/customers/${encodeURIComponent(userId)}/suspend`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ reason }),
+      }),
+    reactivateCustomer: (userId: string, reason: string, token?: string) =>
+      request<Record<string, unknown>>(`/admin/customers/${encodeURIComponent(userId)}/reactivate`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ reason }),
+      }),
+    refundPayment: (transactionId: string, payload: { reason: string; amount_inr?: number }, token?: string) =>
+      request<Record<string, unknown>>(`/admin/payments/${encodeURIComponent(transactionId)}/refund`, {
+        method: 'POST',
         token,
         body: JSON.stringify(payload),
       }),

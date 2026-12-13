@@ -1,10 +1,11 @@
 import hashlib
 import hmac
+import json
 from typing import Any, Dict, Optional
 from uuid import uuid4
 
 import razorpay
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.core.config import get_settings
@@ -103,8 +104,10 @@ async def create_razorpay_order(
         "amount": rzp_order["amount"],
         "currency": rzp_order["currency"],
         "receipt": rzp_order.get("receipt", receipt),
+        "key_id": (get_settings().RAZORPAY_KEY_ID or "").strip(),
     }
     if internal_order_id:
+        subscription_service.attach_razorpay_order_id(internal_order_id, rzp_order["id"])
         resp["internal_order_id"] = internal_order_id
     return resp
 
@@ -155,3 +158,49 @@ async def verify_razorpay_payment(
         result["subscription"] = activated["subscription"]
 
     return result
+
+
+@router.post("/razorpay/webhook")
+async def razorpay_webhook(
+    request: Request,
+    x_razorpay_signature: Optional[str] = Header(default=None, alias="X-Razorpay-Signature"),
+    x_razorpay_event_id: Optional[str] = Header(default=None, alias="X-Razorpay-Event-Id"),
+) -> Dict[str, Any]:
+    """Verify Razorpay webhook HMAC-SHA256 signature and process payment/refund events idempotently."""
+    settings = get_settings()
+    webhook_secret = (settings.RAZORPAY_WEBHOOK_SECRET or "").strip()
+    if not webhook_secret:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Razorpay webhook secret is not configured on the server.",
+        )
+
+    raw_body = await request.body()
+    if not x_razorpay_signature:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing X-Razorpay-Signature header.",
+        )
+
+    expected_sig = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_sig, x_razorpay_signature.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Razorpay webhook signature.",
+        )
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON webhook payload.")
+
+    event_type = str(payload.get("event", ""))
+    event_id = (x_razorpay_event_id or "").strip()
+    if not event_id:
+        # Fallback deterministic idempotency key from event + entity ID
+        pay_id = payload.get("payload", {}).get("payment", {}).get("entity", {}).get("id", "")
+        ord_id = payload.get("payload", {}).get("order", {}).get("entity", {}).get("id", "")
+        if event_type and (pay_id or ord_id):
+            event_id = f"{event_type}:{pay_id or ord_id}"
+
+    return subscription_service.handle_razorpay_webhook(event_id, event_type, payload)

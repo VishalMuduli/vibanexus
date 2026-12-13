@@ -44,6 +44,10 @@ PAYMENTS_COL = "payment_transactions"
 QUOTAS_COL = "daily_download_quotas"
 NOTIFS_COL = "user_notifications"
 AUDIT_COL = "role_audit_logs"
+ADMIN_VERIF_LOGS_COL = "admin_verification_logs"
+ACCOUNT_AUDIT_COL = "account_audit_logs"
+DUPLICATE_CHECKS_COL = "duplicate_identity_checks"
+WEBHOOK_EVENTS_COL = "razorpay_webhook_events"
 USERS_COL = "users"
 DOWNLOADS_COL = "downloads"
 DOWNLOAD_REQUESTS_COL = "download_requests"
@@ -237,6 +241,11 @@ class SubscriptionService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PAN format (expected e.g. ABCDE1234F).")
 
         existing_own = firebase_service.get_document(KYC_COL, user_id)
+        if existing_own and existing_own.get("status") == KycStatus.SUSPENDED.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account is suspended. Contact an administrator.",
+            )
         if existing_own and existing_own.get("status") == KycStatus.APPROVED.value:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -252,12 +261,31 @@ class SubscriptionService:
                 continue
             if other.get("status") == KycStatus.REJECTED.value:
                 continue
-            if (
-                other.get("aadhaar_fingerprint") == aadhaar_fp
-                or other.get("pan_fingerprint") == pan_fp
-                or other.get("mobile_number") == norm_mobile
-                or other.get("email", "").lower() == payload.email.strip().lower()
-            ):
+            match_reasons: List[str] = []
+            if other.get("aadhaar_fingerprint") == aadhaar_fp:
+                match_reasons.append("aadhaar")
+            if other.get("pan_fingerprint") == pan_fp:
+                match_reasons.append("pan")
+            if other.get("mobile_number") == norm_mobile:
+                match_reasons.append("mobile")
+            if other.get("email", "").lower() == payload.email.strip().lower():
+                match_reasons.append("email")
+            if match_reasons:
+                alert_id = f"dup_{uuid4().hex[:12]}"
+                firebase_service.set_document(
+                    DUPLICATE_CHECKS_COL,
+                    alert_id,
+                    {
+                        "alert_id": alert_id,
+                        "attempted_user_id": user_id,
+                        "matched_user_id": other.get("user_id"),
+                        "match_reasons": match_reasons,
+                        "attempted_email": payload.email.strip().lower(),
+                        "masked_aadhaar": _mask_aadhaar(payload.aadhaar_or_vid),
+                        "masked_pan": _mask_pan(pan_clean),
+                        "detected_at": _now_iso(),
+                    },
+                )
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="An account with this verified identity (Aadhaar, PAN, mobile, or email) already exists. One person may maintain only one ViBa Nexus account.",
@@ -315,6 +343,8 @@ class SubscriptionService:
         if not content or len(content) > 10 * 1024 * 1024:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="KYC document must be between 1 byte and 10 MB.")
 
+        self._validate_and_scan_kyc_bytes(filename, content)
+
         # Encrypt KYC document at rest and store privately (never expose public URL)
         encrypted_bytes = _get_fernet().encrypt(content)
         storage_path = f"private-kyc/{user_id}/{doc_type}_{uuid4().hex[:8]}.enc"
@@ -347,6 +377,47 @@ class SubscriptionService:
         kyc["updated_at"] = _now_iso()
         firebase_service.set_document(KYC_COL, user_id, kyc)
         return self._to_kyc_record(kyc)
+
+    def _validate_and_scan_kyc_bytes(self, filename: str, content: bytes) -> None:
+        """Verify file magic bytes match extension and scan for embedded scripts/malware signatures."""
+        if filename.endswith((".jpg", ".jpeg")):
+            if not content.startswith(b"\xff\xd8\xff"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="File content does not match JPEG signature.",
+                )
+        elif filename.endswith(".png"):
+            if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="File content does not match PNG signature.",
+                )
+        elif filename.endswith(".pdf"):
+            if not content.startswith(b"%PDF-"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="File content does not match PDF signature.",
+                )
+
+        # Malware / executable / embedded active-content scan
+        if content.startswith(b"MZ"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Executable files are rejected by security scan.",
+            )
+        lowered = content[:65536].lower()
+        for sig in (
+            b"eicar-standard-antivirus-test-file",
+            b"<script",
+            b"<?php",
+            b"/javascript",
+            b"/launch",
+        ):
+            if sig in lowered:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Document failed security malware/script scan.",
+                )
 
     def get_kyc_document_bytes_admin(self, user_id: str, doc_type: str) -> Tuple[bytes, str, str]:
         doc_key = f"{user_id}:{doc_type}"
@@ -386,8 +457,14 @@ class SubscriptionService:
         if not doc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="KYC profile not found.")
         decision = req.decision.strip().lower()
-        if decision not in (KycStatus.APPROVED.value, KycStatus.REJECTED.value, KycStatus.RESUBMISSION_REQUIRED.value):
+        if decision not in (
+            KycStatus.APPROVED.value,
+            KycStatus.REJECTED.value,
+            KycStatus.RESUBMISSION_REQUIRED.value,
+            KycStatus.SUSPENDED.value,
+        ):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid KYC review decision.")
+        previous_status = str(doc.get("status", KycStatus.PENDING_VERIFICATION.value))
         now = _now_iso()
         doc["status"] = decision
         doc["rejection_remarks"] = req.remarks
@@ -395,9 +472,117 @@ class SubscriptionService:
         doc["reviewed_at"] = now
         doc["updated_at"] = now
         firebase_service.set_document(KYC_COL, user_id, doc)
+
+        if decision == KycStatus.SUSPENDED.value:
+            self._set_user_account_status(user_id, "suspended")
+            self._suspend_active_subscriptions(user_id)
+        elif decision == KycStatus.APPROVED.value:
+            self._set_user_account_status(user_id, "active")
+
+        self._log_admin_verification(
+            user_id=user_id,
+            kyc_id=str(doc.get("kyc_id", "")),
+            previous_status=previous_status,
+            new_status=decision,
+            decision=decision,
+            remarks=req.remarks or "",
+            admin_uid=admin_uid,
+        )
         self._audit(admin_uid, f"kyc_{decision}", user_id, req.remarks or decision)
         self._notify(user_id, f"Your KYC status has been updated to: {decision.replace('_', ' ').title()}.")
         return self._to_kyc_record(doc)
+
+    def _set_user_account_status(self, user_id: str, account_status: str) -> None:
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {"uid": user_id}
+        user_doc["account_status"] = account_status
+        user_doc["updated_at"] = _now_iso()
+        firebase_service.set_document(USERS_COL, user_id, user_doc)
+
+    def _suspend_active_subscriptions(self, user_id: str) -> None:
+        for s in firebase_service.list_documents(SUBS_COL):
+            if s.get("user_id") == user_id and s.get("status") == "active":
+                s["status"] = "suspended"
+                firebase_service.set_document(SUBS_COL, s["subscription_id"], s)
+
+    def _log_admin_verification(
+        self,
+        user_id: str,
+        kyc_id: str,
+        previous_status: str,
+        new_status: str,
+        decision: str,
+        remarks: str,
+        admin_uid: str,
+    ) -> None:
+        vid = f"verif_{uuid4().hex[:12]}"
+        firebase_service.set_document(
+            ADMIN_VERIF_LOGS_COL,
+            vid,
+            {
+                "log_id": vid,
+                "user_id": user_id,
+                "kyc_id": kyc_id,
+                "previous_status": previous_status,
+                "new_status": new_status,
+                "decision": decision,
+                "remarks": remarks,
+                "admin_uid": admin_uid,
+                "timestamp": _now_iso(),
+            },
+        )
+
+    def suspend_customer_account(self, user_id: str, reason: str, admin_uid: str) -> Dict[str, Any]:
+        self._set_user_account_status(user_id, "suspended")
+        self._suspend_active_subscriptions(user_id)
+        kyc = firebase_service.get_document(KYC_COL, user_id)
+        prev_status = kyc.get("status", KycStatus.NOT_SUBMITTED.value) if kyc else KycStatus.NOT_SUBMITTED.value
+        if kyc:
+            kyc["previous_status"] = prev_status
+            kyc["status"] = KycStatus.SUSPENDED.value
+            kyc["rejection_remarks"] = reason
+            kyc["reviewed_by"] = admin_uid
+            kyc["reviewed_at"] = _now_iso()
+            kyc["updated_at"] = _now_iso()
+            firebase_service.set_document(KYC_COL, user_id, kyc)
+            self._log_admin_verification(
+                user_id=user_id,
+                kyc_id=str(kyc.get("kyc_id", "")),
+                previous_status=str(prev_status),
+                new_status=KycStatus.SUSPENDED.value,
+                decision="suspended",
+                remarks=reason,
+                admin_uid=admin_uid,
+            )
+        self._audit(admin_uid, "account_suspended", user_id, reason)
+        self._notify(user_id, f"Your account has been suspended by an administrator. Reason: {reason}")
+        return {"user_id": user_id, "account_status": "suspended", "reason": reason}
+
+    def reactivate_customer_account(self, user_id: str, reason: str, admin_uid: str) -> Dict[str, Any]:
+        self._set_user_account_status(user_id, "active")
+        kyc = firebase_service.get_document(KYC_COL, user_id)
+        restored_status = KycStatus.NOT_SUBMITTED.value
+        if kyc:
+            prev = kyc.get("previous_status")
+            restored_status = (
+                prev
+                if prev and prev != KycStatus.SUSPENDED.value
+                else (KycStatus.APPROVED.value if kyc.get("reviewed_at") else KycStatus.PENDING_VERIFICATION.value)
+            )
+            kyc["status"] = restored_status
+            kyc["updated_at"] = _now_iso()
+            firebase_service.set_document(KYC_COL, user_id, kyc)
+            self._log_admin_verification(
+                user_id=user_id,
+                kyc_id=str(kyc.get("kyc_id", "")),
+                previous_status=KycStatus.SUSPENDED.value,
+                new_status=restored_status,
+                decision="reactivated",
+                remarks=reason,
+                admin_uid=admin_uid,
+            )
+        self._audit(admin_uid, "account_reactivated", user_id, reason)
+        self._notify(user_id, "Your account has been reactivated by an administrator.")
+        return {"user_id": user_id, "account_status": "active", "kyc_status": restored_status}
 
     # ------------------------------------------------------------------
     # Free Trial & Paid Subscription Activation
@@ -420,6 +605,7 @@ class SubscriptionService:
             and (
                 s.get("user_id") == user_id
                 or (kyc.get("aadhaar_fingerprint") and s.get("aadhaar_fingerprint") == kyc.get("aadhaar_fingerprint"))
+                or (kyc.get("pan_fingerprint") and s.get("pan_fingerprint") == kyc.get("pan_fingerprint"))
             )
         ]
         if prior_trials:
@@ -436,6 +622,7 @@ class SubscriptionService:
             "subscription_id": sub_id,
             "user_id": user_id,
             "aadhaar_fingerprint": kyc.get("aadhaar_fingerprint"),
+            "pan_fingerprint": kyc.get("pan_fingerprint"),
             "plan_code": plan.plan_code.value,
             "plan_name": plan.name,
             "price_inr": plan.price_inr,
@@ -469,12 +656,40 @@ class SubscriptionService:
         firebase_service.set_document(ORDERS_COL, order_id, order)
         return order
 
+    def attach_razorpay_order_id(self, internal_order_id: str, razorpay_order_id: str) -> None:
+        order = firebase_service.get_document(ORDERS_COL, internal_order_id)
+        if order:
+            order["razorpay_order_id"] = razorpay_order_id
+            firebase_service.set_document(ORDERS_COL, internal_order_id, order)
+
+    def find_order_by_razorpay_order_id(self, razorpay_order_id: str) -> Optional[Dict[str, Any]]:
+        for order in firebase_service.list_documents(ORDERS_COL):
+            if order.get("razorpay_order_id") == razorpay_order_id:
+                return order
+        return None
+
     def verify_payment_and_activate(self, user_id: str, req: PaymentVerifyRequest) -> Dict[str, Any]:
         order = firebase_service.get_document(ORDERS_COL, req.order_id)
         if not order or order.get("user_id") != user_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment order not found.")
 
         tx_status = req.payment_status.strip().lower()
+        existing_tx = firebase_service.get_document(PAYMENTS_COL, req.transaction_id)
+        if existing_tx and existing_tx.get("payment_status") == "paid" and tx_status == "paid":
+            existing_sub = next(
+                (
+                    s
+                    for s in firebase_service.list_documents(SUBS_COL)
+                    if s.get("payment_transaction_id") == req.transaction_id
+                ),
+                None,
+            )
+            if existing_sub:
+                return {
+                    "payment": PaymentTransactionRecord(**existing_tx),
+                    "subscription": UserSubscriptionRecord(**existing_sub),
+                }
+
         receipt_num = f"RCPT-{uuid4().hex[:8].upper()}" if tx_status == "paid" else None
         tx_doc = {
             "transaction_id": req.transaction_id,
@@ -485,11 +700,15 @@ class SubscriptionService:
             "payment_method": order["payment_method"],
             "payment_status": tx_status,
             "receipt_number": receipt_num,
+            "razorpay_order_id": order.get("razorpay_order_id"),
+            "razorpay_payment_id": req.transaction_id if str(req.transaction_id).startswith("pay_") else None,
             "created_at": _now_iso(),
         }
         firebase_service.set_document(PAYMENTS_COL, req.transaction_id, tx_doc)
 
         if tx_status != "paid":
+            order["status"] = tx_status
+            firebase_service.set_document(ORDERS_COL, req.order_id, order)
             self._notify(user_id, f"Payment {tx_status} for order {req.order_id}. Subscription was not activated.")
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
@@ -523,6 +742,8 @@ class SubscriptionService:
             "expires_at": expires.isoformat(),
             "activated_by": "payment_gateway",
             "payment_transaction_id": req.transaction_id,
+            "razorpay_order_id": order.get("razorpay_order_id"),
+            "razorpay_payment_id": req.transaction_id if str(req.transaction_id).startswith("pay_") else None,
         }
         firebase_service.set_document(SUBS_COL, sub_id, sub_doc)
         order["status"] = "paid"
@@ -611,7 +832,7 @@ class SubscriptionService:
                     self._notify(user_id, f"Daily download limit ({sub.daily_download_limit}) reached for {ist_date} IST.")
                     raise HTTPException(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail=f"Daily download limit of {sub.daily_download_limit} file(s) reached. Quota resets at 12:00 AM IST.",
+                        detail="You have reached your daily download limit. Your download access will reset at 12:00 AM IST.",
                     )
                 reserved.append(download_id)
                 qdoc["reserved_ids"] = reserved
@@ -686,7 +907,7 @@ class SubscriptionService:
                 self._notify(user_id, f"Daily download limit ({sub.daily_download_limit}) reached for {ist_date} IST.")
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Daily download limit of {sub.daily_download_limit} file(s) reached. Quota resets at 12:00 AM IST.",
+                    detail="You have reached your daily download limit. Your download access will reset at 12:00 AM IST.",
                 )
 
             qdoc["downloads_used"] = used + 1
@@ -705,6 +926,7 @@ class SubscriptionService:
 
     def get_user_dashboard(self, user_id: str) -> UserDashboardSummary:
         kyc = self.get_kyc(user_id)
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {}
         sub = self.get_active_subscription(user_id)
         ist_date = _ist_date_str()
         qdoc = firebase_service.get_document(QUOTAS_COL, f"{user_id}:{ist_date}") or {}
@@ -734,6 +956,13 @@ class SubscriptionService:
         return UserDashboardSummary(
             user_id=user_id,
             kyc_status=kyc.status if kyc else KycStatus.NOT_SUBMITTED,
+            kyc_profile=kyc,
+            masked_aadhaar=kyc.aadhaar_masked if kyc else None,
+            masked_pan=kyc.pan_masked if kyc else None,
+            account_status=str(user_doc.get("account_status", "active")),
+            full_name=(kyc.full_name if kyc else "") or str(user_doc.get("full_name", "")),
+            email=(kyc.email if kyc else "") or str(user_doc.get("email", "")),
+            mobile_number=kyc.mobile_number if kyc else "",
             free_trial_used=free_trial_used,
             subscription=sub,
             daily_limit=limit,
@@ -886,6 +1115,9 @@ class SubscriptionService:
                     "email": email,
                     "mobile_number": mobile,
                     "kyc_status": k.get("status", KycStatus.NOT_SUBMITTED.value),
+                    "account_status": u.get("account_status", "active"),
+                    "masked_aadhaar": k.get("aadhaar_masked"),
+                    "masked_pan": k.get("pan_masked"),
                     "plan_code": latest_sub.get("plan_code") if latest_sub else None,
                     "plan_name": latest_sub.get("plan_name") if latest_sub else "None",
                     "subscription_status": latest_sub.get("status") if latest_sub else "none",
@@ -896,6 +1128,148 @@ class SubscriptionService:
             )
         out.sort(key=lambda item: str(item.get("full_name", "")).lower())
         return out
+
+    def admin_list_duplicate_alerts(self) -> List[Dict[str, Any]]:
+        alerts = firebase_service.list_documents(DUPLICATE_CHECKS_COL)
+        alerts.sort(key=lambda a: str(a.get("detected_at", "")), reverse=True)
+        return alerts
+
+    def admin_get_kyc_history(self, user_id: str) -> List[Dict[str, Any]]:
+        logs = [
+            l for l in firebase_service.list_documents(ADMIN_VERIF_LOGS_COL)
+            if l.get("user_id") == user_id
+        ]
+        logs.sort(key=lambda l: str(l.get("timestamp", "")), reverse=True)
+        return logs
+
+    def admin_list_verification_logs(self) -> List[Dict[str, Any]]:
+        logs = firebase_service.list_documents(ADMIN_VERIF_LOGS_COL)
+        logs.sort(key=lambda l: str(l.get("timestamp", "")), reverse=True)
+        return logs
+
+    def admin_issue_refund(
+        self,
+        transaction_id: str,
+        reason: str,
+        admin_uid: str,
+        amount_inr: Optional[int] = None,
+        razorpay_client: Any = None,
+    ) -> Dict[str, Any]:
+        tx = firebase_service.get_document(PAYMENTS_COL, transaction_id)
+        if not tx:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment transaction not found.")
+        if tx.get("payment_status") != "paid":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Only paid transactions can be refunded (current status: {tx.get('payment_status')}).",
+            )
+        refund_amount_inr = amount_inr if amount_inr is not None else int(tx.get("amount_inr", 0))
+        if refund_amount_inr <= 0 or refund_amount_inr > int(tx.get("amount_inr", 0)):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid refund amount.")
+
+        rzp_payment_id = tx.get("razorpay_payment_id") or (
+            transaction_id if str(transaction_id).startswith("pay_") else None
+        )
+        refund_id = f"rfnd_{uuid4().hex[:12]}"
+        if razorpay_client is not None and rzp_payment_id:
+            try:
+                rzp_refund = razorpay_client.payment.refund(
+                    rzp_payment_id,
+                    {"amount": refund_amount_inr * 100, "notes": {"reason": reason, "admin_uid": admin_uid}},
+                )
+                refund_id = rzp_refund.get("id", refund_id)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Razorpay refund failed: {exc}",
+                )
+
+        now = _now_iso()
+        tx["payment_status"] = "refunded"
+        tx["refund_id"] = refund_id
+        tx["refund_reason"] = reason
+        tx["refunded_at"] = now
+        firebase_service.set_document(PAYMENTS_COL, transaction_id, tx)
+
+        for s in firebase_service.list_documents(SUBS_COL):
+            if s.get("payment_transaction_id") == transaction_id and s.get("status") == "active":
+                s["status"] = "refunded"
+                firebase_service.set_document(SUBS_COL, s["subscription_id"], s)
+
+        uid = tx["user_id"]
+        self._audit(admin_uid, "payment_refunded", uid, f"tx={transaction_id} refund={refund_id} amount={refund_amount_inr} reason={reason}")
+        self._notify(uid, f"Refund of ₹{refund_amount_inr} processed for transaction {transaction_id}.")
+        return {"transaction": PaymentTransactionRecord(**tx), "refund_id": refund_id, "refund_amount_inr": refund_amount_inr}
+
+    def handle_razorpay_webhook(self, event_id: str, event_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Idempotently process Razorpay webhook events (payment.captured, order.paid, payment.failed, refund.processed)."""
+        if event_id:
+            existing_evt = firebase_service.get_document(WEBHOOK_EVENTS_COL, event_id)
+            if existing_evt:
+                return {"status": "duplicate_ignored", "event_id": event_id, "event": event_type}
+
+        payment_entity = payload.get("payload", {}).get("payment", {}).get("entity", {}) or {}
+        order_entity = payload.get("payload", {}).get("order", {}).get("entity", {}) or {}
+        refund_entity = payload.get("payload", {}).get("refund", {}).get("entity", {}) or {}
+
+        rzp_order_id = payment_entity.get("order_id") or order_entity.get("id") or ""
+        rzp_payment_id = payment_entity.get("id") or refund_entity.get("payment_id") or ""
+
+        order = self.find_order_by_razorpay_order_id(rzp_order_id) if rzp_order_id else None
+        result: Dict[str, Any] = {"status": "processed", "event": event_type}
+
+        if event_type in ("payment.captured", "order.paid") and order and rzp_payment_id:
+            activated = self.verify_payment_and_activate(
+                order["user_id"],
+                PaymentVerifyRequest(
+                    order_id=order["order_id"],
+                    transaction_id=rzp_payment_id,
+                    payment_status="paid",
+                ),
+            )
+            result["subscription_id"] = activated["subscription"].subscription_id
+            result["transaction_id"] = activated["payment"].transaction_id
+        elif event_type == "payment.failed" and order and rzp_payment_id:
+            tx_doc = {
+                "transaction_id": rzp_payment_id,
+                "order_id": order["order_id"],
+                "user_id": order["user_id"],
+                "plan_code": order["plan_code"],
+                "amount_inr": order["amount_inr"],
+                "payment_method": order.get("payment_method", PaymentMethod.UPI.value),
+                "payment_status": "failed",
+                "receipt_number": None,
+                "razorpay_order_id": rzp_order_id,
+                "razorpay_payment_id": rzp_payment_id,
+                "created_at": _now_iso(),
+            }
+            firebase_service.set_document(PAYMENTS_COL, rzp_payment_id, tx_doc)
+            order["status"] = "failed"
+            firebase_service.set_document(ORDERS_COL, order["order_id"], order)
+            self._notify(order["user_id"], f"Payment failed for order {order['order_id']}. Subscription was not activated.")
+            result["transaction_id"] = rzp_payment_id
+        elif event_type in ("refund.processed", "payment.refunded") and rzp_payment_id:
+            tx = firebase_service.get_document(PAYMENTS_COL, rzp_payment_id)
+            if tx and tx.get("payment_status") != "refunded":
+                tx["payment_status"] = "refunded"
+                tx["refund_id"] = refund_entity.get("id") or f"rfnd_{uuid4().hex[:10]}"
+                tx["refund_reason"] = "Razorpay webhook refund"
+                tx["refunded_at"] = _now_iso()
+                firebase_service.set_document(PAYMENTS_COL, rzp_payment_id, tx)
+                for s in firebase_service.list_documents(SUBS_COL):
+                    if s.get("payment_transaction_id") == rzp_payment_id and s.get("status") == "active":
+                        s["status"] = "refunded"
+                        firebase_service.set_document(SUBS_COL, s["subscription_id"], s)
+                self._notify(tx["user_id"], f"Refund processed for payment {rzp_payment_id}.")
+                result["refund_id"] = tx["refund_id"]
+
+        if event_id:
+            firebase_service.set_document(
+                WEBHOOK_EVENTS_COL,
+                event_id,
+                {"event_id": event_id, "event": event_type, "processed_at": _now_iso()},
+            )
+        return result
 
     def admin_list_payments(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         payments = firebase_service.list_documents(PAYMENTS_COL)
@@ -1026,6 +1400,7 @@ class SubscriptionService:
 
     def _audit(self, actor_uid: str, action: str, target_uid: str, details: str) -> None:
         lid = f"log_{uuid4().hex[:10]}"
+        ts = _now_iso()
         firebase_service.set_document(
             AUDIT_COL,
             lid,
@@ -1035,7 +1410,19 @@ class SubscriptionService:
                 "target_uid": target_uid,
                 "previous_role": action,
                 "new_role": details,
-                "timestamp": _now_iso(),
+                "timestamp": ts,
+            },
+        )
+        firebase_service.set_document(
+            ACCOUNT_AUDIT_COL,
+            lid,
+            {
+                "audit_id": lid,
+                "actor_uid": actor_uid,
+                "action": action,
+                "target_uid": target_uid,
+                "details": details,
+                "timestamp": ts,
             },
         )
 

@@ -17,6 +17,9 @@ export default function AdminKycVerificationPage() {
   const [statusFilter, setStatusFilter] = useState('pending_verification');
   const [remarks, setRemarks] = useState('');
   const [selectedDocs, setSelectedDocs] = useState<Record<string, Array<{ doc_type: string; filename: string; size_bytes: number; content_type?: string }>>>({});
+  const [historyMap, setHistoryMap] = useState<Record<string, Array<Record<string, unknown>>>>({});
+  const [duplicateAlerts, setDuplicateAlerts] = useState<Array<Record<string, unknown>>>([]);
+  const [showAlerts, setShowAlerts] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; contentType: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,16 +69,55 @@ export default function AdminKycVerificationPage() {
     }
   };
 
-  const handleDecision = async (userId: string, decision: 'approved' | 'rejected' | 'resubmission_required') => {
+  const handleDecision = async (userId: string, decision: 'approved' | 'rejected' | 'resubmission_required' | 'suspended') => {
     setError(null);
     try {
-      await apiClient.adminKycAndSubs.reviewKyc(userId, {
-        decision,
-        remarks: remarks.trim() || decision.replace(/_/g, ' '),
-      });
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.reviewKyc(
+        userId,
+        {
+          decision,
+          remarks: remarks.trim() || decision.replace(/_/g, ' '),
+        },
+        token
+      );
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'KYC review failed.');
+    }
+  };
+
+  const handleReactivate = async (userId: string) => {
+    setError(null);
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.reactivateCustomer(userId, remarks.trim() || 'Account reactivated by Admin', token);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Account reactivation failed.');
+    }
+  };
+
+  const handleViewHistory = async (userId: string) => {
+    try {
+      const token = (await user?.getIdToken()) || undefined;
+      const rows = await apiClient.adminKycAndSubs.getKycHistory(userId, token);
+      setHistoryMap((prev) => ({ ...prev, [userId]: rows }));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleAlerts = async () => {
+    const next = !showAlerts;
+    setShowAlerts(next);
+    if (next) {
+      try {
+        const token = (await user?.getIdToken()) || undefined;
+        setDuplicateAlerts(await apiClient.adminKycAndSubs.listDuplicateAlerts(token));
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -99,6 +141,7 @@ export default function AdminKycVerificationPage() {
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="resubmission_required">Resubmission Required</option>
+          <option value="suspended">Suspended</option>
           <option value="">All Requests</option>
         </select>
         <input
@@ -108,7 +151,33 @@ export default function AdminKycVerificationPage() {
           placeholder="Admin verification / rejection remarks..."
           className="flex-1 rounded-md border border-surface-border px-3 py-1.5"
         />
+        <Button size="sm" variant="outline" onClick={() => void handleToggleAlerts()}>
+          {showAlerts ? 'Hide Duplicate Alerts' : 'Duplicate Identity Alerts'}
+        </Button>
       </Card>
+
+      {showAlerts && (
+        <Card className="border-amber-200 bg-amber-50/50 p-4 text-xs">
+          <h2 className="mb-2 text-sm font-semibold text-navy">Duplicate Account Detection Alerts ({duplicateAlerts.length})</h2>
+          {duplicateAlerts.length === 0 ? (
+            <p className="text-ink-muted">No duplicate identity attempts detected.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {duplicateAlerts.map((a) => (
+                <div key={String(a.alert_id)} className="rounded border border-amber-200 bg-white p-2">
+                  <p className="font-medium text-navy">
+                    Attempted User: <span className="font-mono">{String(a.attempted_user_id)}</span> matched{' '}
+                    <span className="font-mono">{String(a.matched_user_id)}</span>
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    Matched on: {Array.isArray(a.match_reasons) ? a.match_reasons.join(', ') : ''} · {String(a.masked_aadhaar || '')} · {String(a.masked_pan || '')} · {String(a.detected_at).slice(0, 19).replace('T', ' ')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       {error && <ErrorMessage message={error} onRetry={load} />}
 
@@ -153,6 +222,9 @@ export default function AdminKycVerificationPage() {
                   <Button size="sm" variant="outline" onClick={() => void handleInspectDocs(k.user_id)}>
                     Inspect Docs
                   </Button>
+                  <Button size="sm" variant="outline" onClick={() => void handleViewHistory(k.user_id)}>
+                    History
+                  </Button>
                   <Button size="sm" onClick={() => void handleDecision(k.user_id, 'approved')}>
                     Approve
                   </Button>
@@ -162,8 +234,34 @@ export default function AdminKycVerificationPage() {
                   <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'rejected')}>
                     Reject
                   </Button>
+                  {k.status === 'suspended' ? (
+                    <Button size="sm" variant="outline" onClick={() => void handleReactivate(k.user_id)}>
+                      Reactivate
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => void handleDecision(k.user_id, 'suspended')}>
+                      Suspend
+                    </Button>
+                  )}
                 </div>
               </div>
+
+              {historyMap[k.user_id] && (
+                <div className="mt-3 border-t border-surface-border pt-2.5 text-[11px] text-ink-muted">
+                  <p className="mb-1.5 font-medium text-navy">Verification Audit History:</p>
+                  {historyMap[k.user_id].length === 0 ? (
+                    <p>No verification actions logged yet.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {historyMap[k.user_id].map((h) => (
+                        <p key={String(h.log_id)} className="font-mono">
+                          {String(h.timestamp).slice(0, 19).replace('T', ' ')} · {String(h.previous_status)} → {String(h.new_status)} by {String(h.admin_uid)} {h.remarks ? `(${String(h.remarks)})` : ''}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {selectedDocs[k.user_id] && (
                 <div className="mt-3 border-t border-surface-border pt-2.5 text-[11px] text-ink-muted">
