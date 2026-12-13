@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from datetime import datetime
@@ -50,8 +51,9 @@ class FirebaseService:
     def __init__(self) -> None:
         self._initialized = False
         self._auth_initialized = False
-        self._db = None
-        self._bucket = None
+        self._init_error: Optional[str] = None
+        self._db: Any = None
+        self._bucket: Any = None
         self._memory_collections: Dict[str, InMemoryCollection] = {}
         self._local_loaded = False
 
@@ -92,59 +94,93 @@ class FirebaseService:
     def is_auth_initialized(self) -> bool:
         return self.is_initialized or self._auth_initialized
 
+    def _resolve_cred_path(self, raw_path: str) -> Optional[Path]:
+        candidates = [raw_path] if raw_path else []
+        candidates.extend(["serviceAccountKey.json", "firebase-adminsdk.json"])
+        backend_dir = Path(__file__).resolve().parents[2]
+        for cand in candidates:
+            p = Path(cand)
+            if p.exists():
+                return p
+            backend_rel = backend_dir / cand
+            if backend_rel.exists():
+                return backend_rel
+        return None
+
+    def _parse_cred_json(self, raw_json: str) -> Dict[str, Any]:
+        text = raw_json.strip()
+        if not text.startswith("{"):
+            text = base64.b64decode(text).decode("utf-8")
+        info = json.loads(text)
+        if isinstance(info.get("private_key"), str):
+            info["private_key"] = info["private_key"].replace("\\n", "\n")
+        return info
+
     def initialize(self) -> None:
         if self._initialized or firebase_admin is None:
             return
 
         settings = get_settings()
-        cred_path = settings.credentials_path
-        cred_json = settings.FIREBASE_CREDENTIALS_JSON
+        cred_path = self._resolve_cred_path(settings.credentials_path)
+        cred_json = (settings.FIREBASE_CREDENTIALS_JSON or "").strip()
         bucket_name = settings.storage_bucket
         has_emulator = bool(settings.FIRESTORE_EMULATOR_HOST or os.getenv("FIRESTORE_EMULATOR_HOST"))
+        app_options: Dict[str, Any] = {"projectId": settings.FIREBASE_PROJECT_ID}
+        if bucket_name:
+            app_options["storageBucket"] = bucket_name
 
         try:
             if not firebase_admin._apps:
                 if cred_json:
-                    cred = credentials.Certificate(json.loads(cred_json))
-                    firebase_admin.initialize_app(
-                        cred,
-                        {
-                            "projectId": settings.FIREBASE_PROJECT_ID,
-                            "storageBucket": bucket_name,
-                        },
-                    )
-                elif cred_path and os.path.exists(cred_path):
-                    cred = credentials.Certificate(cred_path)
-                    firebase_admin.initialize_app(
-                        cred,
-                        {
-                            "projectId": settings.FIREBASE_PROJECT_ID,
-                            "storageBucket": bucket_name,
-                        },
-                    )
+                    cred = credentials.Certificate(self._parse_cred_json(cred_json))
+                    firebase_admin.initialize_app(cred, app_options)
+                elif cred_path is not None:
+                    cred = credentials.Certificate(str(cred_path))
+                    firebase_admin.initialize_app(cred, app_options)
                 elif has_emulator:
-                    firebase_admin.initialize_app(
-                        options={
-                            "projectId": settings.FIREBASE_PROJECT_ID,
-                            "storageBucket": bucket_name,
-                        }
-                    )
+                    firebase_admin.initialize_app(options=app_options)
                 else:
-                    # No service-account credentials configured; stay in in-memory DB mode
-                    # while enabling public-key Firebase ID token verification via google.oauth2.id_token.
-                    if settings.FIREBASE_PROJECT_ID:
-                        self._auth_initialized = True
-                    return
+                    adc_candidates = [
+                        Path.home() / ".config" / "gcloud" / "application_default_credentials.json",
+                        Path(os.getenv("APPDATA", "")) / "gcloud" / "application_default_credentials.json",
+                    ]
+                    if any(p.exists() for p in adc_candidates):
+                        cred = credentials.ApplicationDefault()
+                        firebase_admin.initialize_app(cred, app_options)
+                        used_adc_fallback = True
+                    else:
+                        if settings.FIREBASE_PROJECT_ID:
+                            self._auth_initialized = True
+                        self._init_error = "No Firebase service-account credentials or ADC configured."
+                        logger.warning("Firebase Admin SDK not initialized: %s", self._init_error)
+                        return
 
-            self._db = firestore.client()
+            db_id = (settings.FIRESTORE_DATABASE_ID or "(default)").strip()
+            try:
+                self._db = firestore.client(database_id=db_id) if db_id and db_id != "(default)" else firestore.client()
+            except TypeError:
+                self._db = firestore.client()
+            if locals().get("used_adc_fallback"):
+                # Verify ADC actually has permission on this Firebase project before enabling Firestore mode
+                next(self._db.collection("resource_categories").limit(1).stream(), None)
             if bucket_name:
-                self._bucket = storage.bucket()
+                self._bucket = storage.bucket(bucket_name)
             self._initialized = True
-        except Exception:
-            # Fail safe to in-memory mode if environment lacks GCP metadata/credentials.
+            self._init_error = None
+            logger.info(
+                "Firebase Admin SDK initialized for project=%s db=%s bucket=%s",
+                settings.FIREBASE_PROJECT_ID,
+                db_id,
+                bucket_name,
+            )
+        except Exception as exc:
             self._initialized = False
             self._db = None
             self._bucket = None
+            self._init_error = str(exc)
+            if settings.FIREBASE_PROJECT_ID:
+                self._auth_initialized = True
+            logger.exception("Firebase Admin SDK initialization failed: %s", exc)
 
     def _mem(self, collection_name: str) -> InMemoryCollection:
         self._load_local_db()
