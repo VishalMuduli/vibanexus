@@ -68,22 +68,23 @@ declare global {
 function formatKycStatusLabel(status?: KycStatus): string {
   switch (status) {
     case 'approved':
-      return 'Verification Approved';
+      return 'Approved';
     case 'rejected':
-      return 'Verification Rejected';
+      return 'Rejected';
     case 'resubmission_required':
       return 'Resubmission Required';
     case 'suspended':
       return 'Suspended';
-    case 'processing':
+    case 'documents_submitted':
       return 'Documents Submitted';
+    case 'processing':
     case 'manual_review_required':
     case 'pending_verification':
     case 'ai_verification_completed':
     case 'official_verification_pending':
-      return 'Verification Pending';
+      return 'Pending Verification';
     default:
-      return 'Documents Not Submitted';
+      return 'Not Submitted';
   }
 }
 
@@ -264,7 +265,9 @@ function ProfileContent() {
 
       await apiClient.kyc.evaluate(token);
       await loadAccountData();
-      setKycMsg('Your identity documents have been submitted successfully and are awaiting verification.');
+      setKycMsg(
+        'Your identity documents have been submitted successfully and are awaiting verification. Your documents will be reviewed by our team within 24 hours.'
+      );
     } catch (err) {
       setGlobalError(err instanceof ApiClientError ? err.message : 'Identity verification submission failed.');
     } finally {
@@ -637,25 +640,46 @@ function ProfileContent() {
                 </div>
 
                 {kyc && (
-                  <div className="mt-4 grid gap-3 rounded-lg border border-surface-border bg-surface-muted p-3 sm:grid-cols-3">
-                    <div>
-                      <span className="text-ink-muted">Aadhaar Document</span>
-                      <p className="font-semibold text-navy">
-                        {kyc.aadhaar_front_uploaded || kyc.e_aadhaar_uploaded ? 'Uploaded' : 'Not Uploaded'}
-                      </p>
+                  <div className="mt-4 space-y-3">
+                    <div className="grid gap-3 rounded-lg border border-surface-border bg-surface-muted p-3 sm:grid-cols-4">
+                      <div>
+                        <span className="text-ink-muted">Aadhaar Document</span>
+                        <p className="font-semibold text-navy">
+                          {kyc.aadhaar_front_uploaded || kyc.e_aadhaar_uploaded ? 'Uploaded' : 'Not Uploaded'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">PAN Document</span>
+                        <p className="font-semibold text-navy">
+                          {kyc.pan_card_uploaded || kyc.e_pan_uploaded ? 'Uploaded' : 'Not Uploaded'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">Verification Status</span>
+                        <p className="font-semibold text-navy">
+                          {formatKycStatusLabel(kyc.status)}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-ink-muted">Submitted Date &amp; Time</span>
+                        <p className="font-semibold text-navy">
+                          {new Date(kyc.updated_at || kyc.submitted_at).toLocaleString()}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-ink-muted">PAN Document</span>
-                      <p className="font-semibold text-navy">
-                        {kyc.pan_card_uploaded || kyc.e_pan_uploaded ? 'Uploaded' : 'Not Uploaded'}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-ink-muted">Verification Status</span>
-                      <p className="font-semibold text-navy">
-                        {formatKycStatusLabel(kyc.status)}
-                      </p>
-                    </div>
+                    {(kyc.aadhaar_front_uploaded || kyc.e_aadhaar_uploaded || kyc.pan_card_uploaded || kyc.e_pan_uploaded) &&
+                      ['processing', 'documents_submitted', 'manual_review_required', 'pending_verification', 'ai_verification_completed', 'official_verification_pending'].includes(
+                        kyc.status
+                      ) && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                          <p className="font-semibold">
+                            Your identity documents have been submitted successfully and are awaiting verification. Your documents will be reviewed by our team within 24 hours.
+                          </p>
+                          <p className="mt-1 text-[11px] text-emerald-800">
+                            Status: Pending Verification · Submitted on {new Date(kyc.updated_at || kyc.submitted_at).toLocaleString()}
+                          </p>
+                        </div>
+                      )}
                   </div>
                 )}
 
@@ -998,7 +1022,9 @@ function ProfileContent() {
         popupConfig={uploadPopupConfig}
         onSuccess={(updated) => {
           setKyc(updated);
-          setKycMsg('Your identity documents have been submitted successfully and are awaiting verification.');
+          setKycMsg(
+            'Your identity documents have been submitted successfully and are awaiting verification. Your documents will be reviewed by our team within 24 hours.'
+          );
           void loadAccountData();
         }}
       />

@@ -20,6 +20,7 @@ export default function AdminOverviewPage() {
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [tasks, setTasks] = useState<AdminPendingTasks | null>(null);
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
+  const [kycPendingCount, setKycPendingCount] = useState<number>(0);
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatus | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResult, setSearchResult] = useState<AdminGlobalSearchResponse | null>(null);
@@ -30,16 +31,18 @@ export default function AdminOverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const [sum, tsk, notifs, sys] = await Promise.all([
+      const [sum, tsk, notifs, sys, kycNotifs] = await Promise.all([
         apiClient.adminDashboard.getSummary(),
         apiClient.adminDashboard.getPendingTasks(),
         apiClient.adminDashboard.getNotifications(),
         apiClient.adminDashboard.getSystemStatus(),
+        apiClient.adminKycAndSubs.listKycNotifications('pending').catch(() => ({ pending_count: 0, notifications: [] })),
       ]);
       setSummary(sum);
       setTasks(tsk);
       setNotifications(notifs);
       setSystemStatus(sys);
+      setKycPendingCount(kycNotifs.pending_count ?? (kycNotifs.notifications?.length || 0));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load admin dashboard data.');
     } finally {
@@ -143,6 +146,14 @@ export default function AdminOverviewPage() {
       {/* Summary Statistic Cards */}
       {summary && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Link href="/admin/kyc">
+            <Card className="p-4 transition hover:border-teal">
+              <p className="text-xs font-medium uppercase text-ink-muted">Pending KYC Requests</p>
+              <p className="mt-1.5 text-2xl font-bold text-amber-600">{kycPendingCount}</p>
+              <p className="mt-1 text-[11px] text-ink-muted">Awaiting admin KYC review</p>
+            </Card>
+          </Link>
+
           <Link href="/admin/resources">
             <Card className="p-4 transition hover:border-teal">
               <p className="text-xs font-medium uppercase text-ink-muted">Published Resources</p>
@@ -150,6 +161,14 @@ export default function AdminOverviewPage() {
               <p className="mt-1 text-[11px] text-ink-muted">
                 Total: {summary.resources.total} · Draft: {summary.resources.draft}
               </p>
+            </Card>
+          </Link>
+
+          <Link href="/admin/kyc">
+            <Card className="p-4 transition hover:border-teal">
+              <p className="text-xs font-medium uppercase text-ink-muted">Pending KYC Requests</p>
+              <p className="mt-1.5 text-2xl font-bold text-amber-600">{kycPendingCount}</p>
+              <p className="mt-1 text-[11px] text-ink-muted">Awaiting admin KYC review</p>
             </Card>
           </Link>
 
@@ -168,6 +187,14 @@ export default function AdminOverviewPage() {
               <p className="text-xs font-medium uppercase text-ink-muted">Registered Users</p>
               <p className="mt-1.5 text-2xl font-bold text-navy">{summary.users.total}</p>
               <p className="mt-1 text-[11px] text-ink-muted">Active accounts: {summary.users.active}</p>
+            </Card>
+          </Link>
+
+          <Link href="/admin/kyc">
+            <Card className="p-4 transition hover:border-teal">
+              <p className="text-xs font-medium uppercase text-ink-muted">Pending KYC Requests</p>
+              <p className="mt-1.5 text-2xl font-bold text-amber-600">{kycPendingCount}</p>
+              <p className="mt-1 text-[11px] text-ink-muted">Awaiting admin KYC review</p>
             </Card>
           </Link>
 

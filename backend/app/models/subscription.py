@@ -12,6 +12,7 @@ class PlanCode(str, Enum):
 
 class KycStatus(str, Enum):
     NOT_SUBMITTED = "not_submitted"
+    DOCUMENTS_SUBMITTED = "documents_submitted"
     PROCESSING = "processing"
     AI_VERIFICATION_COMPLETED = "ai_verification_completed"
     OFFICIAL_VERIFICATION_PENDING = "official_verification_pending"
@@ -138,6 +139,36 @@ class AccountActionRequest(BaseModel):
 class RefundRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
     amount_inr: Optional[int] = Field(default=None, ge=1)
+
+
+class AdminCustomerUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    email: Optional[str] = None
+    mobile_number: Optional[str] = Field(default=None, min_length=10, max_length=15)
+    organization: Optional[str] = Field(default=None, max_length=200)
+    designation: Optional[str] = Field(default=None, max_length=200)
+    reason: Optional[str] = Field(default="Administrative profile update", max_length=500)
+
+
+class AdminKycNotificationRecord(BaseModel):
+    notification_id: str
+    kyc_id: str
+    user_id: str
+    customer_name: str
+    email: str
+    mobile_number: str
+    kyc_status: str
+    submitted_at: str
+    submission_date: str
+    submission_time: str
+    status: str = "pending"  # pending | completed
+    title: str = "New KYC Verification Request"
+    message: str = "A customer has submitted identity documents for verification."
+    created_at: str
+    updated_at: str
+    completed_at: Optional[str] = None
+    completed_by: Optional[str] = None
+    action_taken: Optional[str] = None
 
 
 class PaymentOrderRequest(BaseModel):

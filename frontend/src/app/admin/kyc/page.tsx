@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { env } from '@/lib/env';
 import { useAuth } from '@/context/AuthContext';
@@ -11,11 +12,14 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
-export default function AdminKycVerificationPage() {
-  const { user } = useAuth();
+function AdminKycVerificationContent() {
+  const { user, loading: authLoading } = useAuth();
+  const searchParams = useSearchParams();
+  const focusUserId = searchParams.get('userId') || '';
   const [items, setItems] = useState<KycProfileRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [docTypeFilter, setDocTypeFilter] = useState<'all' | 'aadhaar' | 'pan'>('all');
   const [remarks, setRemarks] = useState('');
   const [selectedDocs, setSelectedDocs] = useState<
@@ -43,10 +47,11 @@ export default function AdminKycVerificationPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (authLoading || !user) return;
     setLoading(true);
     setError(null);
     try {
-      const token = (await user?.getIdToken()) || undefined;
+      const token = (await user.getIdToken()) || undefined;
       const list = await apiClient.adminKycAndSubs.listKyc(statusFilter || undefined, token);
       setItems(list);
       const docEntries = await Promise.all(
@@ -65,11 +70,18 @@ export default function AdminKycVerificationPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, user]);
+  }, [authLoading, statusFilter, user]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (focusUserId) {
+      setSearchQuery(focusUserId);
+      setStatusFilter('');
+    }
+  }, [focusUserId]);
 
   const handleInspectDocs = async (userId: string) => {
     try {
@@ -161,6 +173,10 @@ export default function AdminKycVerificationPage() {
     docGroup: 'aadhaar' | 'pan',
     decision: 'approved' | 'rejected' | 'resubmission_required'
   ) => {
+    if ((decision === 'rejected' || decision === 'resubmission_required') && !remarks.trim()) {
+      setError('Please enter an administrative reason/remarks before rejecting or requesting resubmission.');
+      return;
+    }
     setError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
@@ -173,6 +189,7 @@ export default function AdminKycVerificationPage() {
         },
         token
       );
+      window.dispatchEvent(new Event('viba:kyc-notifications-refresh'));
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to process document verification.');
@@ -180,6 +197,10 @@ export default function AdminKycVerificationPage() {
   };
 
   const handleDecision = async (userId: string, decision: 'approved' | 'rejected' | 'resubmission_required' | 'suspended') => {
+    if ((decision === 'rejected' || decision === 'resubmission_required' || decision === 'suspended') && !remarks.trim()) {
+      setError('Please enter a mandatory reason/remarks before rejecting, requesting resubmission, or suspending.');
+      return;
+    }
     setError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
@@ -191,6 +212,7 @@ export default function AdminKycVerificationPage() {
         },
         token
       );
+      window.dispatchEvent(new Event('viba:kyc-notifications-refresh'));
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'KYC review failed.');
@@ -302,16 +324,25 @@ export default function AdminKycVerificationPage() {
           aria-label="Filter KYC Status"
           className="rounded-md border border-surface-border px-3 py-1.5"
         >
+          <option value="">All Requests</option>
+          <option value="pending_verification">Pending Verification</option>
+          <option value="documents_submitted">Documents Submitted</option>
           <option value="manual_review_required">Manual Review Required</option>
           <option value="processing">Processing</option>
-          <option value="ai_verification_completed">AI Verification Completed</option>
-          <option value="official_verification_pending">Official Verification Pending</option>
-          <option value="pending_verification">Pending Verification (Legacy)</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="resubmission_required">Resubmission Required</option>
+          <option value="not_submitted">Not Submitted</option>
           <option value="suspended">Suspended</option>
-          <option value="">All Requests</option>
+        </select>
+        <select
+          value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest')}
+          aria-label="Sort by Submission Date"
+          className="rounded-md border border-surface-border px-3 py-1.5"
+        >
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
         </select>
         <input
           type="text"
@@ -450,6 +481,11 @@ export default function AdminKycVerificationPage() {
                 return Boolean(k.pan_card_uploaded || k.e_pan_uploaded);
               }
               return true;
+            })
+            .sort((a, b) => {
+              const da = new Date(a.submitted_at || a.updated_at || 0).getTime();
+              const db = new Date(b.submitted_at || b.updated_at || 0).getTime();
+              return sortOrder === 'newest' ? db - da : da - db;
             })
             .map((k) => (
             <Card key={k.kyc_id} className="p-5 text-xs">
@@ -731,5 +767,13 @@ export default function AdminKycVerificationPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+export default function AdminKycVerificationPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-ink-muted">Loading KYC verification module...</div>}>
+      <AdminKycVerificationContent />
+    </Suspense>
   );
 }

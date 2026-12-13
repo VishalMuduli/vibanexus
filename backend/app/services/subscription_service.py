@@ -52,6 +52,7 @@ ORDERS_COL = "payment_orders"
 PAYMENTS_COL = "payment_transactions"
 QUOTAS_COL = "daily_download_quotas"
 NOTIFS_COL = "user_notifications"
+ADMIN_KYC_NOTIFS_COL = "admin_kyc_notifications"
 AUDIT_COL = "role_audit_logs"
 ADMIN_VERIF_LOGS_COL = "admin_verification_logs"
 ADMIN_ACTIVITY_HISTORY_COL = "admin_activity_history"
@@ -111,7 +112,53 @@ DEFAULT_PLANS: List[Dict[str, Any]] = [
 ]
 
 _QUOTA_LOCK = threading.Lock()
+_NOTIF_LOCK = threading.Lock()
+_KYC_NOTIF_VERSION = 0
 _ALLOWED_KYC_EXTS = {".jpg", ".jpeg", ".png", ".pdf"}
+
+_PENDING_REVIEW_STATUSES = {
+    KycStatus.PENDING_VERIFICATION.value,
+    KycStatus.MANUAL_REVIEW_REQUIRED.value,
+    KycStatus.PROCESSING.value,
+    KycStatus.DOCUMENTS_SUBMITTED.value,
+    KycStatus.AI_VERIFICATION_COMPLETED.value,
+    KycStatus.OFFICIAL_VERIFICATION_PENDING.value,
+}
+
+_STATUS_ALIAS_MAP = {
+    "not_submitted": KycStatus.NOT_SUBMITTED.value,
+    "notsubmitted": KycStatus.NOT_SUBMITTED.value,
+    "documents_submitted": KycStatus.DOCUMENTS_SUBMITTED.value,
+    "documentssubmitted": KycStatus.DOCUMENTS_SUBMITTED.value,
+    "document_submitted": KycStatus.DOCUMENTS_SUBMITTED.value,
+    "pending_verification": KycStatus.PENDING_VERIFICATION.value,
+    "pendingverification": KycStatus.PENDING_VERIFICATION.value,
+    "pending": KycStatus.PENDING_VERIFICATION.value,
+    "processing": KycStatus.PROCESSING.value,
+    "ai_verification_completed": KycStatus.AI_VERIFICATION_COMPLETED.value,
+    "official_verification_pending": KycStatus.OFFICIAL_VERIFICATION_PENDING.value,
+    "manual_review_required": KycStatus.MANUAL_REVIEW_REQUIRED.value,
+    "approved": KycStatus.APPROVED.value,
+    "verified": KycStatus.APPROVED.value,
+    "rejected": KycStatus.REJECTED.value,
+    "resubmission_required": KycStatus.RESUBMISSION_REQUIRED.value,
+    "resubmit": KycStatus.RESUBMISSION_REQUIRED.value,
+    "suspended": KycStatus.SUSPENDED.value,
+}
+
+
+def _bump_kyc_notif_version() -> int:
+    global _KYC_NOTIF_VERSION
+    with _NOTIF_LOCK:
+        _KYC_NOTIF_VERSION += 1
+        return _KYC_NOTIF_VERSION
+
+
+def _normalize_kyc_status(raw: Any) -> str:
+    if raw is None:
+        return KycStatus.NOT_SUBMITTED.value
+    cleaned = re.sub(r"[\s\-]+", "_", str(raw).strip().lower())
+    return _STATUS_ALIAS_MAP.get(cleaned, KycStatus.PENDING_VERIFICATION.value)
 
 
 def _now_utc() -> datetime:
@@ -561,6 +608,19 @@ class SubscriptionService:
         if new_status == KycStatus.APPROVED.value:
             self._set_user_account_status(user_id, "active")
 
+        has_uploaded_docs = any(
+            bool(kyc.get(flag))
+            for flag in (
+                "aadhaar_front_uploaded",
+                "aadhaar_back_uploaded",
+                "e_aadhaar_uploaded",
+                "pan_card_uploaded",
+                "e_pan_uploaded",
+            )
+        )
+        if has_uploaded_docs and new_status in _PENDING_REVIEW_STATUSES:
+            self._upsert_admin_kyc_notification(kyc)
+
         self._log_admin_verification(
             user_id=user_id,
             kyc_id=str(kyc.get("kyc_id", "")),
@@ -663,10 +723,43 @@ class SubscriptionService:
 
     def list_kyc_requests(self, status_filter: Optional[str] = None) -> List[KycProfileRecord]:
         docs = firebase_service.list_documents(KYC_COL)
-        if status_filter:
-            docs = [d for d in docs if d.get("status") == status_filter]
-        docs.sort(key=lambda d: str(d.get("updated_at", "")), reverse=True)
-        return [self._to_kyc_record(d) for d in docs]
+        if status_filter and status_filter.strip():
+            norm_filter = _normalize_kyc_status(status_filter)
+            if norm_filter == KycStatus.PENDING_VERIFICATION.value:
+                docs = [
+                    d
+                    for d in docs
+                    if _normalize_kyc_status(d.get("status")) in _PENDING_REVIEW_STATUSES
+                ]
+            elif norm_filter == KycStatus.DOCUMENTS_SUBMITTED.value:
+                docs = [
+                    d
+                    for d in docs
+                    if _normalize_kyc_status(d.get("status")) == KycStatus.DOCUMENTS_SUBMITTED.value
+                    or (
+                        _normalize_kyc_status(d.get("status")) in _PENDING_REVIEW_STATUSES
+                        and any(
+                            bool(d.get(f))
+                            for f in (
+                                "aadhaar_front_uploaded",
+                                "aadhaar_back_uploaded",
+                                "e_aadhaar_uploaded",
+                                "pan_card_uploaded",
+                                "e_pan_uploaded",
+                            )
+                        )
+                    )
+                ]
+            else:
+                docs = [d for d in docs if _normalize_kyc_status(d.get("status")) == norm_filter]
+        docs.sort(key=lambda d: str(d.get("updated_at") or d.get("submitted_at") or ""), reverse=True)
+        records: List[KycProfileRecord] = []
+        for d in docs:
+            try:
+                records.append(self._to_kyc_record(d))
+            except Exception:
+                continue
+        return records
 
     def get_kyc_documents_admin(self, user_id: str) -> List[Dict[str, Any]]:
         versions = [v for v in firebase_service.list_documents(KYC_DOC_VERSIONS_COL) if v.get("user_id") == user_id]
@@ -699,7 +792,6 @@ class SubscriptionService:
         doc["reviewed_by"] = admin_uid
         doc["reviewed_at"] = now
         doc["updated_at"] = now
-        firebase_service.set_document(KYC_COL, user_id, doc)
 
         if decision == KycStatus.SUSPENDED.value:
             self._set_user_account_status(user_id, "suspended")
@@ -707,8 +799,26 @@ class SubscriptionService:
         elif decision == KycStatus.APPROVED.value:
             doc["aadhaar_verification_result"] = "approved"
             doc["pan_verification_result"] = "approved"
-            firebase_service.set_document(KYC_COL, user_id, doc)
             self._set_user_account_status(user_id, "active")
+
+        tx_ops: List[tuple] = [(KYC_COL, user_id, doc)]
+        if decision in (
+            KycStatus.APPROVED.value,
+            KycStatus.REJECTED.value,
+            KycStatus.RESUBMISSION_REQUIRED.value,
+        ):
+            tx_ops.extend(
+                self._build_complete_kyc_notification_ops(
+                    user_id=user_id,
+                    action_taken=decision,
+                    kyc_status=decision,
+                    admin_uid=admin_uid,
+                    now_iso=now,
+                )
+            )
+        firebase_service.run_transaction_updates(tx_ops)
+        if len(tx_ops) > 1:
+            _bump_kyc_notif_version()
 
         self._log_admin_verification(
             user_id=user_id,
@@ -769,12 +879,28 @@ class SubscriptionService:
         elif aadhaar_res == "approved" and pan_res == "approved":
             doc["status"] = KycStatus.APPROVED.value
             self._set_user_account_status(user_id, "active")
-            firebase_service.set_document(KYC_COL, user_id, doc)
         else:
             doc["status"] = KycStatus.MANUAL_REVIEW_REQUIRED.value
 
-        firebase_service.set_document(KYC_COL, user_id, doc)
         new_status = str(doc["status"])
+        tx_ops: List[tuple] = [(KYC_COL, user_id, doc)]
+        if new_status in (
+            KycStatus.APPROVED.value,
+            KycStatus.REJECTED.value,
+            KycStatus.RESUBMISSION_REQUIRED.value,
+        ):
+            tx_ops.extend(
+                self._build_complete_kyc_notification_ops(
+                    user_id=user_id,
+                    action_taken=f"{group}_{dec}",
+                    kyc_status=new_status,
+                    admin_uid=admin_uid,
+                    now_iso=now,
+                )
+            )
+        firebase_service.run_transaction_updates(tx_ops)
+        if len(tx_ops) > 1:
+            _bump_kyc_notif_version()
         self._log_admin_verification(
             user_id=user_id,
             kyc_id=str(doc.get("kyc_id", "")),
@@ -1417,6 +1543,7 @@ class SubscriptionService:
         subs = firebase_service.list_documents(SUBS_COL)
         kycs = {k["user_id"]: k for k in firebase_service.list_documents(KYC_COL) if k.get("user_id")}
         ist_date = _ist_date_str()
+        now_utc = _now_utc()
         out = []
         for s in subs:
             uid = s.get("user_id", "")
@@ -1430,14 +1557,26 @@ class SubscriptionService:
                     and term not in uid.lower()
                 ):
                     continue
+            effective_status = str(s.get("status", "active"))
+            exp_raw = s.get("expires_at")
+            if effective_status == "active" and exp_raw:
+                try:
+                    exp_dt = datetime.fromisoformat(str(exp_raw))
+                    if exp_dt.tzinfo is None:
+                        exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                    if exp_dt < now_utc:
+                        effective_status = "expired"
+                except Exception:
+                    pass
             qdoc = firebase_service.get_document(QUOTAS_COL, f"{uid}:{ist_date}") or {}
             out.append(
                 {
                     **s,
+                    "status": effective_status,
                     "full_name": k.get("full_name"),
                     "email": k.get("email"),
                     "mobile_number": k.get("mobile_number"),
-                    "kyc_status": k.get("status", "not_submitted"),
+                    "kyc_status": _normalize_kyc_status(k.get("status")) if k else "not_submitted",
                     "downloads_used_today": int(qdoc.get("downloads_used", 0)),
                 }
             )
@@ -1944,7 +2083,165 @@ class SubscriptionService:
         if not include_internal_ai:
             excluded |= internal_ai_fields
         cleaned = {k: v for k, v in doc.items() if k not in excluded}
+        uid = str(cleaned.get("user_id") or "")
+        now = _now_iso()
+        if not cleaned.get("kyc_id"):
+            cleaned["kyc_id"] = f"kyc_{uid[:12]}" if uid else f"kyc_{uuid4().hex[:12]}"
+        cleaned["user_id"] = uid
+        if not cleaned.get("full_name"):
+            user_doc = firebase_service.get_document(USERS_COL, uid) if uid else None
+            cleaned["full_name"] = str((user_doc or {}).get("full_name") or (user_doc or {}).get("email") or uid or "Customer")
+        cleaned["mobile_number"] = str(cleaned.get("mobile_number") or "")
+        cleaned["email"] = str(cleaned.get("email") or "")
+        cleaned["aadhaar_masked"] = str(cleaned.get("aadhaar_masked") or "XXXX-XXXX-XXXX")
+        cleaned["pan_masked"] = str(cleaned.get("pan_masked") or "XXXXX0000X")
+        cleaned["status"] = _normalize_kyc_status(cleaned.get("status"))
+        cleaned["submitted_at"] = str(cleaned.get("submitted_at") or cleaned.get("created_at") or cleaned.get("updated_at") or now)
+        cleaned["updated_at"] = str(cleaned.get("updated_at") or cleaned["submitted_at"])
         return KycProfileRecord(**cleaned)
+
+    def _upsert_admin_kyc_notification(self, kyc_doc: Dict[str, Any]) -> None:
+        user_id = str(kyc_doc.get("user_id") or "")
+        if not user_id:
+            return
+        kyc_id = str(kyc_doc.get("kyc_id") or f"kyc_{user_id[:12]}")
+        now_utc = _now_utc()
+        now_iso = now_utc.isoformat()
+        submitted_raw = str(kyc_doc.get("updated_at") or kyc_doc.get("submitted_at") or now_iso)
+        try:
+            sub_dt = datetime.fromisoformat(submitted_raw)
+            if sub_dt.tzinfo is None:
+                sub_dt = sub_dt.replace(tzinfo=timezone.utc)
+            sub_ist = sub_dt.astimezone(IST)
+        except Exception:
+            sub_ist = now_utc.astimezone(IST)
+
+        existing_pending = None
+        for n in firebase_service.list_documents(ADMIN_KYC_NOTIFS_COL):
+            if n.get("user_id") == user_id and n.get("status") == "pending":
+                existing_pending = n
+                break
+
+        nid = str(existing_pending["notification_id"]) if existing_pending else f"kycntf_{uuid4().hex[:12]}"
+        payload = {
+            "notification_id": nid,
+            "kyc_id": kyc_id,
+            "user_id": user_id,
+            "customer_name": str(kyc_doc.get("full_name") or user_id),
+            "email": str(kyc_doc.get("email") or ""),
+            "mobile_number": str(kyc_doc.get("mobile_number") or ""),
+            "kyc_status": str(kyc_doc.get("status") or KycStatus.PENDING_VERIFICATION.value),
+            "submitted_at": submitted_raw,
+            "submission_date": sub_ist.strftime("%Y-%m-%d"),
+            "submission_time": sub_ist.strftime("%H:%M:%S IST"),
+            "status": "pending",
+            "title": "New KYC Verification Request",
+            "message": "A customer has submitted identity documents for verification.",
+            "created_at": str(existing_pending.get("created_at") if existing_pending else now_iso),
+            "updated_at": now_iso,
+            "completed_at": None,
+            "completed_by": None,
+            "action_taken": None,
+        }
+        firebase_service.set_document(ADMIN_KYC_NOTIFS_COL, nid, payload)
+        _bump_kyc_notif_version()
+
+    def _build_complete_kyc_notification_ops(
+        self,
+        *,
+        user_id: str,
+        action_taken: str,
+        kyc_status: str,
+        admin_uid: str,
+        now_iso: str,
+    ) -> List[tuple]:
+        ops: List[tuple] = []
+        for n in firebase_service.list_documents(ADMIN_KYC_NOTIFS_COL):
+            if n.get("user_id") == user_id and n.get("status") == "pending":
+                updated = {
+                    **n,
+                    "status": "completed",
+                    "kyc_status": kyc_status,
+                    "completed_at": now_iso,
+                    "completed_by": admin_uid,
+                    "action_taken": action_taken,
+                    "updated_at": now_iso,
+                }
+                ops.append((ADMIN_KYC_NOTIFS_COL, str(n["notification_id"]), updated))
+        return ops
+
+    def list_admin_kyc_notifications(self, status_filter: str = "pending") -> List[Dict[str, Any]]:
+        rows = firebase_service.list_documents(ADMIN_KYC_NOTIFS_COL)
+        if status_filter:
+            rows = [r for r in rows if str(r.get("status", "pending")).lower() == status_filter.lower()]
+        rows.sort(key=lambda r: str(r.get("updated_at") or r.get("created_at") or ""), reverse=True)
+        return rows
+
+    def get_kyc_notif_version(self) -> int:
+        with _NOTIF_LOCK:
+            return _KYC_NOTIF_VERSION
+
+    def admin_update_customer(
+        self,
+        user_id: str,
+        *,
+        full_name: Optional[str] = None,
+        email: Optional[str] = None,
+        mobile_number: Optional[str] = None,
+        organization: Optional[str] = None,
+        designation: Optional[str] = None,
+        reason: str = "Administrative profile update",
+        admin_uid: str,
+    ) -> Dict[str, Any]:
+        now = _now_iso()
+        user_doc = firebase_service.get_document(USERS_COL, user_id) or {"uid": user_id, "created_at": now}
+        prev_snapshot = {
+            "full_name": user_doc.get("full_name"),
+            "email": user_doc.get("email"),
+            "organization": user_doc.get("organization"),
+            "designation": user_doc.get("designation"),
+        }
+        if full_name is not None:
+            user_doc["full_name"] = full_name.strip()
+        if email is not None:
+            user_doc["email"] = email.strip().lower()
+        if organization is not None:
+            user_doc["organization"] = organization.strip()
+        if designation is not None:
+            user_doc["designation"] = designation.strip()
+        user_doc["updated_at"] = now
+        firebase_service.set_document(USERS_COL, user_id, user_doc)
+
+        kyc_doc = firebase_service.get_document(KYC_COL, user_id)
+        if kyc_doc:
+            if full_name is not None:
+                kyc_doc["full_name"] = full_name.strip()
+            if email is not None:
+                kyc_doc["email"] = email.strip().lower()
+            if mobile_number is not None:
+                digits = re.sub(r"\D", "", mobile_number)
+                if len(digits) < 10:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid mobile number.")
+                kyc_doc["mobile_number"] = digits[-10:]
+            kyc_doc["updated_at"] = now
+            firebase_service.set_document(KYC_COL, user_id, kyc_doc)
+
+        self._record_admin_activity(
+            actor_uid=admin_uid,
+            action="customer_profile_updated",
+            customer_id=user_id,
+            affected_record="user_profile",
+            previous_value=str(prev_snapshot),
+            updated_value=str(
+                {
+                    "full_name": user_doc.get("full_name"),
+                    "email": user_doc.get("email"),
+                    "mobile_number": mobile_number,
+                }
+            ),
+            reason=reason,
+        )
+        return self.admin_get_customer_full_profile(user_id)
 
     def _notify(self, user_id: str, message: str) -> None:
         nid = f"ntf_{uuid4().hex[:10]}"

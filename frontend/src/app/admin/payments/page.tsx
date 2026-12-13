@@ -12,7 +12,7 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function AdminPaymentsPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [payments, setPayments] = useState<Array<Record<string, unknown>>>([]);
   const [q, setQ] = useState('');
   const [refundReason, setRefundReason] = useState('Customer requested refund');
@@ -21,17 +21,18 @@ export default function AdminPaymentsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (authLoading || !user) return;
     setLoading(true);
     setError(null);
     try {
-      const token = (await user?.getIdToken()) || undefined;
+      const token = (await user.getIdToken()) || undefined;
       setPayments(await apiClient.adminKycAndSubs.listPayments(q.trim() || undefined, token));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load payment transactions.');
     } finally {
       setLoading(false);
     }
-  }, [q, user]);
+  }, [authLoading, q, user]);
 
   useEffect(() => {
     void load();

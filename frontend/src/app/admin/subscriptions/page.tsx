@@ -13,13 +13,15 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function AdminSubscriptionsPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<'subscriptions' | 'customers' | 'payments'>('subscriptions');
+  const [subFilter, setSubFilter] = useState<'all' | 'active' | 'free_trial' | 'paid' | 'expired' | 'suspended' | 'cancelled'>('all');
   const [subs, setSubs] = useState<Array<Record<string, unknown>>>([]);
   const [customers, setCustomers] = useState<Array<Record<string, unknown>>>([]);
   const [payments, setPayments] = useState<Array<Record<string, unknown>>>([]);
   const [plans, setPlans] = useState<SubscriptionPlanConfig[]>([]);
   const [userDownloads, setUserDownloads] = useState<{ userId: string; rows: Array<Record<string, unknown>> } | null>(null);
+  const [selectedSub, setSelectedSub] = useState<Record<string, unknown> | null>(null);
   const [q, setQ] = useState('');
   const [adjustPlan, setAdjustPlan] = useState<PlanCode>('basic');
   const [adjustReason, setAdjustReason] = useState('');
@@ -27,10 +29,11 @@ export default function AdminSubscriptionsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (authLoading || !user) return;
     setLoading(true);
     setError(null);
     try {
-      const token = (await user?.getIdToken()) || undefined;
+      const token = (await user.getIdToken()) || undefined;
       const term = q.trim() || undefined;
       const [subRows, custRows, payRows, planList] = await Promise.all([
         apiClient.adminKycAndSubs.listSubscriptions(term, token),
@@ -47,7 +50,7 @@ export default function AdminSubscriptionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, user]);
+  }, [authLoading, q, user]);
 
   useEffect(() => {
     void load();
@@ -56,7 +59,8 @@ export default function AdminSubscriptionsPage() {
   const handlePlanSave = async (plan: SubscriptionPlanConfig) => {
     setError(null);
     try {
-      await apiClient.adminKycAndSubs.updatePlan(plan.plan_code, plan);
+      const token = (await user?.getIdToken()) || undefined;
+      await apiClient.adminKycAndSubs.updatePlan(plan.plan_code, plan, token);
       await load();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Super Admin required to update plan pricing.');
@@ -215,6 +219,20 @@ export default function AdminSubscriptionsPage() {
             placeholder="Search customer by name, email, or mobile..."
             className="flex-1 rounded-md border border-surface-border px-3 py-1.5"
           />
+          <select
+            value={subFilter}
+            onChange={(e) => setSubFilter(e.target.value as typeof subFilter)}
+            aria-label="Filter Subscriptions"
+            className="rounded-md border border-surface-border bg-white px-2.5 py-1.5"
+          >
+            <option value="all">All Subscriptions</option>
+            <option value="active">Active</option>
+            <option value="free_trial">Free Trial</option>
+            <option value="paid">Paid Plans</option>
+            <option value="expired">Expired</option>
+            <option value="suspended">Suspended</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
           <select
             value={adjustPlan}
             onChange={(e) => setAdjustPlan(e.target.value as PlanCode)}
@@ -378,7 +396,16 @@ export default function AdminSubscriptionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-border">
-              {subs.map((s) => (
+              {subs
+                .filter((s) => {
+                  const st = String(s.status || '').toLowerCase();
+                  const pc = String(s.plan_code || '').toLowerCase();
+                  if (subFilter === 'all') return true;
+                  if (subFilter === 'free_trial') return pc === 'free_trial';
+                  if (subFilter === 'paid') return pc !== 'free_trial';
+                  return st === subFilter;
+                })
+                .map((s) => (
                 <tr key={String(s.subscription_id)}>
                   <td className="px-4 py-3">
                     <p className="font-medium text-navy">{String(s.full_name || s.user_id)}</p>
@@ -401,6 +428,9 @@ export default function AdminSubscriptionsPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex flex-wrap justify-end gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setSelectedSub(s)}>
+                        Details
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => void handleViewDownloads(String(s.user_id))}>
                         History
                       </Button>
@@ -442,6 +472,66 @@ export default function AdminSubscriptionsPage() {
               ))}
             </tbody>
           </table>
+        </Card>
+      )}
+
+      {selectedSub && (
+        <Card className="border-navy/30 bg-surface-muted p-5 text-xs">
+          <div className="flex items-center justify-between border-b border-surface-border pb-2">
+            <h2 className="text-sm font-semibold text-navy">
+              Subscription Details — {String(selectedSub.full_name || selectedSub.user_id)}
+            </h2>
+            <Button size="sm" variant="outline" onClick={() => setSelectedSub(null)}>
+              Close
+            </Button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div>
+              <span className="text-ink-muted">Subscription ID</span>
+              <p className="font-mono font-semibold text-navy">{String(selectedSub.subscription_id)}</p>
+            </div>
+            <div>
+              <span className="text-ink-muted">Plan &amp; Status</span>
+              <p className="font-semibold text-navy">
+                {String(selectedSub.plan_name)} ({String(selectedSub.status)})
+              </p>
+            </div>
+            <div>
+              <span className="text-ink-muted">Daily Allowance</span>
+              <p className="font-mono font-semibold text-navy">
+                {String(selectedSub.downloads_used_today ?? 0)} / {String(selectedSub.daily_download_limit)} per day
+              </p>
+            </div>
+            <div>
+              <span className="text-ink-muted">Start Date</span>
+              <p className="font-mono text-navy">{String(selectedSub.started_at).slice(0, 19).replace('T', ' ')}</p>
+            </div>
+            <div>
+              <span className="text-ink-muted">Expiry Date</span>
+              <p className="font-mono text-navy">{String(selectedSub.expires_at).slice(0, 19).replace('T', ' ')}</p>
+            </div>
+            <div>
+              <span className="text-ink-muted">Adjustment Reason</span>
+              <p className="text-navy">{String(selectedSub.adjustment_reason || 'Standard activation')}</p>
+            </div>
+          </div>
+          <div className="mt-3">
+            <p className="font-semibold text-navy">Connected Payments</p>
+            {payments.filter((p) => p.user_id === selectedSub.user_id).length === 0 ? (
+              <p className="mt-1 text-ink-muted">No payment transactions recorded for this customer.</p>
+            ) : (
+              <div className="mt-1 space-y-1">
+                {payments
+                  .filter((p) => p.user_id === selectedSub.user_id)
+                  .map((p) => (
+                    <div key={String(p.transaction_id)} className="flex justify-between rounded border border-surface-border bg-white p-2">
+                      <span className="font-mono">{String(p.receipt_number || p.transaction_id)}</span>
+                      <span>₹{String(p.amount_inr)} · {String(p.payment_method)} · {String(p.payment_status)}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
         </Card>
       )}
 

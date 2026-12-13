@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3,
   Bell,
@@ -18,12 +18,16 @@ import {
   LogOut,
   Menu,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   UploadCloud,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { apiClient } from '@/lib/api-client';
+import { env } from '@/lib/env';
+import type { AdminKycNotificationRecord, AdminNotificationItem } from '@/types';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
@@ -44,7 +48,7 @@ const ADMIN_ITEMS = [
   { href: '/admin/gis', label: 'GIS Services', icon: Layers, superOnly: false },
   { href: '/admin/analytics', label: 'Analytics', icon: BarChart3, superOnly: false },
   { href: '/admin/seo', label: 'SEO & Discovery', icon: Globe, superOnly: false },
-  { href: '/admin/users', label: 'User Management', icon: Users, superOnly: true },
+  { href: '/admin/users', label: 'User Management', icon: Users, superOnly: false },
   { href: '/admin/kyc', label: 'KYC Verification', icon: ShieldCheck, superOnly: false },
   { href: '/admin/subscriptions', label: 'Subscriptions', icon: CheckCircle2, superOnly: false },
   { href: '/admin/popups', label: 'Popup Management', icon: Bell, superOnly: false },
@@ -60,8 +64,124 @@ const ADMIN_ITEMS = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { role, profile, logout } = useAuth();
+  const router = useRouter();
+  const { user, role, profile, logout, loading: authLoading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Separate KYC Verification Notifications state
+  const [kycNotifs, setKycNotifs] = useState<AdminKycNotificationRecord[]>([]);
+  const [kycPendingCount, setKycPendingCount] = useState(0);
+  const [kycNotifOpen, setKycNotifOpen] = useState(false);
+
+  // General operational notifications state
+  const [generalNotifs, setGeneralNotifs] = useState<AdminNotificationItem[]>([]);
+  const [generalNotifOpen, setGeneralNotifOpen] = useState(false);
+
+  const kycPopoverRef = useRef<HTMLDivElement | null>(null);
+  const generalPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const fetchKycNotifs = useCallback(async () => {
+    if (authLoading || !user) return;
+    try {
+      const token = (await user.getIdToken()) || undefined;
+      const res = await apiClient.adminKycAndSubs.listKycNotifications('pending', token);
+      setKycNotifs(res.notifications || []);
+      setKycPendingCount(res.pending_count ?? (res.notifications?.length || 0));
+    } catch {
+      // ignore transient errors
+    }
+  }, [authLoading, user]);
+
+  const fetchGeneralNotifs = useCallback(async () => {
+    if (authLoading || !user) return;
+    try {
+      const items = await apiClient.adminDashboard.getNotifications();
+      setGeneralNotifs(items);
+    } catch {
+      // ignore transient errors
+    }
+  }, [authLoading, user]);
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+    void fetchKycNotifs();
+    void fetchGeneralNotifs();
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const startStream = async () => {
+      try {
+        const token = await user.getIdToken();
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const resp = await fetch(`${env.apiBaseUrl}/admin/kyc-notifications/stream`, {
+          headers,
+          signal: controller.signal,
+        });
+        if (!resp.ok || !resp.body) return;
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop() || '';
+          for (const chunk of parts) {
+            const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+            if (line) {
+              try {
+                const parsed = JSON.parse(line.slice(6)) as {
+                  pending_count?: number;
+                  notifications?: AdminKycNotificationRecord[];
+                };
+                if (Array.isArray(parsed.notifications)) {
+                  setKycNotifs(parsed.notifications);
+                  setKycPendingCount(parsed.pending_count ?? parsed.notifications.length);
+                }
+              } catch {
+                // ignore malformed chunk
+              }
+            }
+          }
+        }
+      } catch {
+        // fallback polling handles updates if SSE disconnects
+      }
+    };
+
+    void startStream();
+    const pollTimer = setInterval(() => {
+      void fetchKycNotifs();
+    }, 10000);
+
+    const handleRefreshEvent = () => {
+      void fetchKycNotifs();
+    };
+    window.addEventListener('viba:kyc-notifications-refresh', handleRefreshEvent);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearInterval(pollTimer);
+      window.removeEventListener('viba:kyc-notifications-refresh', handleRefreshEvent);
+    };
+  }, [authLoading, user, fetchKycNotifs, fetchGeneralNotifs]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (kycPopoverRef.current && !kycPopoverRef.current.contains(e.target as Node)) {
+        setKycNotifOpen(false);
+      }
+      if (generalPopoverRef.current && !generalPopoverRef.current.contains(e.target as Node)) {
+        setGeneralNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const visibleItems = ADMIN_ITEMS.filter((item) => !item.superOnly || role === 'super_admin');
   const currentItem = visibleItems.find((item) => item.href === pathname) || visibleItems[0];
@@ -163,13 +283,141 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
 
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                aria-label="Notifications"
-                className="rounded-md border border-surface-border bg-white p-2 text-ink-muted hover:border-teal hover:text-navy"
-              >
-                <Bell className="h-4 w-4" />
-              </button>
+              {/* Separate Dedicated KYC Verification Notifications Button */}
+              <div className="relative" ref={kycPopoverRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKycNotifOpen((prev) => !prev);
+                    setGeneralNotifOpen(false);
+                    void fetchKycNotifs();
+                  }}
+                  aria-label="KYC Verification Notifications"
+                  className="relative inline-flex items-center gap-1.5 rounded-md border border-surface-border bg-white px-2.5 py-1.5 text-xs font-medium text-navy hover:border-teal"
+                >
+                  <ShieldAlert className={`h-4 w-4 ${kycPendingCount > 0 ? 'text-amber-600' : 'text-teal'}`} />
+                  <span className="hidden md:inline">KYC Notifications</span>
+                  {kycPendingCount > 0 && (
+                    <span
+                      data-testid="kyc-notification-badge"
+                      className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+                    >
+                      {kycPendingCount}
+                    </span>
+                  )}
+                </button>
+
+                {kycNotifOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-96 max-w-[92vw] rounded-xl border border-surface-border bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-surface-border px-4 py-3">
+                      <div>
+                        <p className="text-xs font-bold text-navy">KYC Verification Notifications</p>
+                        <p className="text-[11px] text-ink-muted">
+                          {kycPendingCount} pending {kycPendingCount === 1 ? 'request' : 'requests'} awaiting admin action
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKycNotifOpen(false)}
+                        aria-label="Close KYC notifications"
+                        className="rounded p-1 text-ink-muted hover:bg-surface-muted"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="max-h-96 divide-y divide-surface-border overflow-y-auto">
+                      {kycNotifs.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-ink-muted">
+                          No pending KYC verification notifications.
+                        </div>
+                      ) : (
+                        kycNotifs.map((n) => (
+                          <div key={n.notification_id} className="space-y-1.5 p-3.5 text-xs hover:bg-surface-muted/60">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-semibold text-navy">{n.title || 'New KYC Verification Request'}</p>
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                {n.kyc_status.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-ink-muted">
+                              {n.message || 'A customer has submitted identity documents for verification.'}
+                            </p>
+                            <div className="space-y-0.5 rounded bg-surface-muted p-2 text-[11px] text-navy">
+                              <p><span className="font-semibold">Customer:</span> {n.customer_name}</p>
+                              <p className="font-mono text-[10px]"><span className="font-sans font-semibold">Customer ID:</span> {n.user_id}</p>
+                              <p><span className="font-semibold">Email:</span> {n.email || '—'}</p>
+                              <p><span className="font-semibold">Mobile:</span> {n.mobile_number || '—'}</p>
+                              <p><span className="font-semibold">Submitted:</span> {n.submission_date} · {n.submission_time}</p>
+                            </div>
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setKycNotifOpen(false);
+                                  router.push(`/admin/kyc?userId=${encodeURIComponent(n.user_id)}`);
+                                }}
+                                className="inline-flex items-center rounded-md bg-navy px-2.5 py-1 text-[11px] font-medium text-white hover:bg-navy/90"
+                              >
+                                View KYC Request
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* General Operational Notifications Button */}
+              <div className="relative" ref={generalPopoverRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGeneralNotifOpen((prev) => !prev);
+                    setKycNotifOpen(false);
+                    void fetchGeneralNotifs();
+                  }}
+                  aria-label="Notifications"
+                  className="relative rounded-md border border-surface-border bg-white p-2 text-ink-muted hover:border-teal hover:text-navy"
+                >
+                  <Bell className="h-4 w-4" />
+                  {generalNotifs.some((n) => !n.read) && (
+                    <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-teal" />
+                  )}
+                </button>
+                {generalNotifOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-80 rounded-xl border border-surface-border bg-white shadow-xl">
+                    <div className="flex items-center justify-between border-b border-surface-border px-4 py-2.5">
+                      <p className="text-xs font-bold text-navy">System Notifications</p>
+                      <button
+                        type="button"
+                        onClick={() => setGeneralNotifOpen(false)}
+                        className="rounded p-1 text-ink-muted hover:bg-surface-muted"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="max-h-72 divide-y divide-surface-border overflow-y-auto">
+                      {generalNotifs.length === 0 ? (
+                        <p className="p-4 text-center text-xs text-ink-muted">No system notifications.</p>
+                      ) : (
+                        generalNotifs.map((n) => (
+                          <Link
+                            key={n.id}
+                            href={n.href || '/admin'}
+                            onClick={() => setGeneralNotifOpen(false)}
+                            className="block p-3 text-xs hover:bg-surface-muted"
+                          >
+                            <p className="font-medium text-navy">{n.title}</p>
+                            <p className="text-[11px] text-ink-muted">{n.module}</p>
+                          </Link>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="hidden items-center gap-1.5 rounded-md border border-surface-border bg-surface-muted px-3 py-1.5 text-xs font-medium text-navy sm:inline-flex">
                 <ShieldCheck className="h-3.5 w-3.5 text-teal" />
                 {profile?.full_name || role}

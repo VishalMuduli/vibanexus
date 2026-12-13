@@ -1,5 +1,7 @@
+import asyncio
 import csv
 import io
+import json
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
@@ -8,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from app.core.security import get_current_user, require_admin, require_super_admin
 from app.models.subscription import (
     AccountActionRequest,
+    AdminCustomerUpdateRequest,
     KycProfileRecord,
     KycReviewRequest,
     KycSubmissionRequest,
@@ -165,6 +168,44 @@ def admin_list_kyc(status_filter: Optional[str] = Query(default=None, alias="sta
     return subscription_service.list_kyc_requests(status_filter=status_filter)
 
 
+@admin_router.get("/kyc-notifications")
+def admin_list_kyc_notifications(
+    status_filter: str = Query(default="pending", alias="status"),
+) -> Dict[str, Any]:
+    items = subscription_service.list_admin_kyc_notifications(status_filter=status_filter)
+    return {
+        "pending_count": len(items) if status_filter == "pending" else len(subscription_service.list_admin_kyc_notifications("pending")),
+        "notifications": items,
+    }
+
+
+@admin_router.get("/kyc-notifications/stream")
+async def admin_stream_kyc_notifications() -> StreamingResponse:
+    """Real-time SSE stream of pending KYC verification notifications."""
+    async def event_generator():
+        last_version = -1
+        ticks = 0
+        while ticks < 150:  # ~5 minutes per SSE connection; browser EventSource auto-reconnects
+            current_version = subscription_service.get_kyc_notif_version()
+            if current_version != last_version or ticks % 15 == 0:
+                last_version = current_version
+                items = subscription_service.list_admin_kyc_notifications("pending")
+                payload = json.dumps({"pending_count": len(items), "notifications": items})
+                yield f"data: {payload}\n\n"
+            await asyncio.sleep(2)
+            ticks += 1
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @admin_router.get("/kyc/{user_id}/documents")
 def admin_get_kyc_documents(user_id: str) -> List[Dict[str, Any]]:
     return subscription_service.get_kyc_documents_admin(user_id)
@@ -261,6 +302,24 @@ def admin_reactivate_customer(
     actor: Dict[str, Any] = Depends(require_admin),
 ) -> Dict[str, Any]:
     return subscription_service.reactivate_customer_account(user_id, payload.reason, actor["uid"])
+
+
+@admin_router.patch("/customers/{user_id}")
+def admin_update_customer(
+    user_id: str,
+    payload: AdminCustomerUpdateRequest,
+    actor: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    return subscription_service.admin_update_customer(
+        user_id,
+        full_name=payload.full_name,
+        email=payload.email,
+        mobile_number=payload.mobile_number,
+        organization=payload.organization,
+        designation=payload.designation,
+        reason=payload.reason or "Administrative profile update",
+        admin_uid=actor["uid"],
+    )
 
 
 @admin_router.post("/payments/{transaction_id}/refund")

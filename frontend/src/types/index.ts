@@ -767,6 +767,7 @@ export interface ResourceVersionItem {
 export type PlanCode = 'free_trial' | 'basic' | 'standard' | 'premium';
 export type KycStatus =
   | 'not_submitted'
+  | 'documents_submitted'
   | 'processing'
   | 'ai_verification_completed'
   | 'official_verification_pending'
@@ -776,6 +777,27 @@ export type KycStatus =
   | 'rejected'
   | 'resubmission_required'
   | 'suspended';
+
+export interface AdminKycNotificationRecord {
+  notification_id: string;
+  kyc_id: string;
+  user_id: string;
+  customer_name: string;
+  email: string;
+  mobile_number: string;
+  kyc_status: string;
+  submitted_at: string;
+  submission_date: string;
+  submission_time: string;
+  status: 'pending' | 'completed';
+  title: string;
+  message: string;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+  completed_by?: string | null;
+  action_taken?: string | null;
+}
 
 export interface DocumentForensicsReport {
   doc_type: string;

@@ -5,6 +5,7 @@ import type {
   AdminAnalyticsSummary,
   AdminDashboardSummary,
   AdminGlobalSearchResponse,
+  AdminKycNotificationRecord,
   AdminNotificationItem,
   AdminPendingTasks,
   AdminSystemStatus,
@@ -1211,6 +1212,28 @@ export const apiClient = {
     refundPayment: (transactionId: string, payload: { reason: string; amount_inr?: number }, token?: string) =>
       request<Record<string, unknown>>(`/admin/payments/${encodeURIComponent(transactionId)}/refund`, {
         method: 'POST',
+        token,
+        body: JSON.stringify(payload),
+      }),
+    listKycNotifications: (statusFilter = 'pending', token?: string) =>
+      request<{ pending_count: number; notifications: AdminKycNotificationRecord[] }>(
+        `/admin/kyc-notifications?status=${encodeURIComponent(statusFilter)}`,
+        { token }
+      ),
+    updateCustomer: (
+      userId: string,
+      payload: {
+        full_name?: string;
+        email?: string;
+        mobile_number?: string;
+        organization?: string;
+        designation?: string;
+        reason?: string;
+      },
+      token?: string
+    ) =>
+      request<Record<string, unknown>>(`/admin/customers/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
         token,
         body: JSON.stringify(payload),
       }),

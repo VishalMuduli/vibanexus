@@ -221,11 +221,18 @@ class FirebaseService:
     def list_documents(self, collection: str) -> List[Dict[str, Any]]:
         if self._db is not None:
             try:
-                return [
-                    self._normalize_value(doc.to_dict())
-                    for doc in self._db.collection(collection).stream()
-                    if doc.exists
-                ]
+                docs: List[Dict[str, Any]] = []
+                for doc in self._db.collection(collection).stream():
+                    if not doc.exists:
+                        continue
+                    data = self._normalize_value(doc.to_dict()) or {}
+                    if isinstance(data, dict):
+                        if collection == "user_kyc_profiles" and not data.get("user_id"):
+                            data["user_id"] = doc.id
+                        elif collection == "users" and not data.get("uid"):
+                            data["uid"] = doc.id
+                    docs.append(data)
+                return docs
             except Exception as exc:
                 logger.exception("Firestore list_documents failed for %s: %s", collection, exc)
                 raise AppException(
@@ -234,6 +241,29 @@ class FirebaseService:
                     status_code=503,
                 )
         return self._mem(collection).list_all()
+
+    def run_transaction_updates(self, operations: List[tuple]) -> None:
+        """Execute multiple (collection, doc_id, data) writes atomically when Firestore is active."""
+        if self._db is not None and firestore is not None:
+            try:
+                @firestore.transactional
+                def _apply(transaction: Any) -> None:
+                    for col, doc_id, data in operations:
+                        ref = self._db.collection(col).document(doc_id)
+                        transaction.set(ref, data)
+
+                _apply(self._db.transaction())
+                return
+            except Exception as exc:
+                logger.exception("Firestore transaction failed: %s", exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to complete database transaction right now. Please try again.",
+                    status_code=503,
+                )
+        for col, doc_id, data in operations:
+            self._mem(col).set(doc_id, data)
+        self._save_local_db()
 
     def verify_id_token(self, token: str) -> Dict[str, Any]:
         if self._initialized and fb_auth is not None:
