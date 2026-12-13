@@ -1796,8 +1796,13 @@ export const apiClient = {
       }),
   },
   adminPerformance: {
-    getOverview: (token?: string) =>
-      request<Record<string, unknown>>('/admin/performance/overview', { token }),
+    getOverview: (token?: string, params?: { date?: string; component?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.date) qs.set('date', params.date);
+      if (params?.component && params.component !== 'all') qs.set('component', params.component);
+      const qStr = qs.toString();
+      return request<Record<string, unknown>>(`/admin/performance/overview${qStr ? `?${qStr}` : ''}`, { token });
+    },
     getComponent: (component: 'api' | 'database' | 'storage' | 'gis' | 'ai', token?: string) =>
       request<Record<string, unknown>>(`/admin/performance/${component}`, { token }),
   },
@@ -1890,8 +1895,6 @@ export interface AnalyticsOverviewResponse {
     total_registered_users: number;
     total_published_resources: number;
     total_verified_resources: number;
-    total_government_sources: number;
-    total_verified_government_sources: number;
     total_uploaded_files: number;
     total_available_files: number;
     total_download_requests: number;

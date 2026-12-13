@@ -68,6 +68,18 @@ async def stream_authorized_download(
 ):
     """Stream an authorized file with HMAC token verification, expiration check, and HTTP Range support."""
     if not download_verification_service.verify_stream_token(download_id, file_id, exp, token):
+        try:
+            from app.services.security_perf_service import security_perf_service
+            security_perf_service.record_security_event(
+                event_type="suspicious_download_request",
+                severity="high",
+                resource_id=download_id,
+                file_id=file_id,
+                outcome="blocked",
+                error_code="INVALID_STREAM_TOKEN",
+            )
+        except Exception:
+            pass
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Download authorization link is invalid or has expired.",

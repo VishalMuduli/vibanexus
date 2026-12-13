@@ -34,6 +34,10 @@ export default function AdminPerformancePage() {
   const [overview, setOverview] = useState<PerformanceOverview | null>(null);
   const [storageStats, setStorageStats] = useState<Record<string, unknown> | null>(null);
   const [dbStats, setDbStats] = useState<Record<string, unknown> | null>(null);
+  const [gisStats, setGisStats] = useState<Record<string, unknown> | null>(null);
+  const [aiStats, setAiStats] = useState<Record<string, unknown> | null>(null);
+  const [dateFilter, setDateFilter] = useState('');
+  const [componentFilter, setComponentFilter] = useState<'all' | 'api' | 'database' | 'storage' | 'gis' | 'ai'>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,20 +46,27 @@ export default function AdminPerformancePage() {
     setError(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
-      const [ov, st, db] = await Promise.all([
-        apiClient.adminPerformance.getOverview(token) as unknown as Promise<PerformanceOverview>,
+      const [ov, st, db, gis, ai] = await Promise.all([
+        apiClient.adminPerformance.getOverview(token, {
+          date: dateFilter || undefined,
+          component: componentFilter,
+        }) as unknown as Promise<PerformanceOverview>,
         apiClient.adminPerformance.getComponent('storage', token),
         apiClient.adminPerformance.getComponent('database', token),
+        apiClient.adminPerformance.getComponent('gis', token),
+        apiClient.adminPerformance.getComponent('ai', token),
       ]);
       setOverview(ov);
       setStorageStats(st);
       setDbStats(db);
+      setGisStats(gis);
+      setAiStats(ai);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to load performance metrics.');
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, dateFilter, componentFilter]);
 
   useEffect(() => {
     void loadAll();
@@ -80,13 +91,35 @@ export default function AdminPerformancePage() {
             Actual measured API response latencies, cache hit rates, storage counts, and Firestore readiness.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-white px-3.5 py-2 text-xs font-medium text-navy hover:bg-surface-alt"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            aria-label="Filter by Date"
+            className="rounded-lg border border-surface-border bg-white px-3 py-1.5 text-xs text-ink"
+          />
+          <select
+            value={componentFilter}
+            onChange={(e) => setComponentFilter(e.target.value as 'all' | 'api' | 'database' | 'storage' | 'gis' | 'ai')}
+            aria-label="Filter by System Component"
+            className="rounded-lg border border-surface-border bg-white px-3 py-1.5 text-xs text-ink"
+          >
+            <option value="all">All Components</option>
+            <option value="api">API</option>
+            <option value="database">Database</option>
+            <option value="storage">Storage</option>
+            <option value="gis">GIS</option>
+            <option value="ai">AI</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-white px-3.5 py-2 text-xs font-medium text-navy hover:bg-surface-alt"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </button>
+        </div>
       </div>
 
       {error ? <ErrorMessage message={error} /> : null}
@@ -152,6 +185,28 @@ export default function AdminPerformancePage() {
             </p>
             <p className="text-ink-muted">
               {String(dbStats?.note ?? 'Exact Firestore billing/read-quota metrics require Google Cloud Monitoring.')}
+            </p>
+            <p className="text-ink-muted">
+              Spark Free Tier Limits: 50,000 reads/day · 20,000 writes/day · 20,000 deletes/day · 1 GiB storage.
+            </p>
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
+            <Activity className="h-4 w-4 text-[#0095FF]" /> GIS &amp; AI Processing Latency
+          </h2>
+          <div className="mt-3 space-y-1.5 text-xs text-ink">
+            <p>
+              GIS Requests: <strong>{String(gisStats?.request_count ?? 0)}</strong> · Avg:{' '}
+              <strong>{gisStats?.avg_response_time_ms != null ? `${String(gisStats.avg_response_time_ms)} ms` : 'Not yet available'}</strong>
+            </p>
+            <p>
+              AI Requests: <strong>{String(aiStats?.request_count ?? 0)}</strong> · Avg:{' '}
+              <strong>{aiStats?.avg_response_time_ms != null ? `${String(aiStats.avg_response_time_ms)} ms` : 'Not yet available'}</strong>
+            </p>
+            <p className="text-ink-muted">
+              Sources: GIS ({String(gisStats?.measurement_source ?? 'not_yet_available')}), AI ({String(aiStats?.measurement_source ?? 'not_yet_available')})
             </p>
           </div>
         </Card>

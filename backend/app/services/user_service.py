@@ -12,6 +12,7 @@ from app.models.user import (
 )
 from app.services.catalogue_service import catalogue_service
 from app.services.firebase_service import firebase_service
+from app.services.security_perf_service import security_perf_service
 
 USERS_COLLECTION = "users"
 SAVED_COLLECTION = "saved_resources"
@@ -117,6 +118,16 @@ class UserService:
             timestamp=now,
         )
         firebase_service.set_document(AUDIT_COLLECTION, audit.audit_id, audit.model_dump(mode="json"))
+        try:
+            security_perf_service.record_security_event(
+                event_type="admin_permission_changed",
+                severity="medium",
+                user_id=actor_uid,
+                outcome="updated",
+                metadata={"target_uid": target_uid, "previous_role": prev_role.value, "new_role": new_role.value},
+            )
+        except Exception:
+            pass
         logger.info("Role updated for uid=%s from %s to %s by %s", target_uid, prev_role.value, new_role.value, actor_uid)
         return UserProfile(**doc)
 

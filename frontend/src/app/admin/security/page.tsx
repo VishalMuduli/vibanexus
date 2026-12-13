@@ -50,6 +50,7 @@ function AdminSecurityContent() {
   const [logs, setLogs] = useState<RoleAuditLogItem[]>([]);
   const [severityFilter, setSeverityFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [resolutionNotes, setResolutionNotes] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,8 +89,13 @@ function AdminSecurityContent() {
     setNotice(null);
     try {
       const token = (await user?.getIdToken()) || undefined;
-      await apiClient.adminSecurity.updateAlert(alertId, { status }, token);
+      await apiClient.adminSecurity.updateAlert(
+        alertId,
+        { status, resolution_notes: resolutionNotes.trim() || undefined },
+        token
+      );
       setNotice(`Alert ${alertId} marked as ${status}.`);
+      setResolutionNotes('');
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to update security alert.');
@@ -151,9 +157,18 @@ function AdminSecurityContent() {
       ) : null}
 
       <Card className="p-6">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
-          <ShieldAlert className="h-4 w-4 text-[#0095FF]" /> Security Alerts
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
+            <ShieldAlert className="h-4 w-4 text-[#0095FF]" /> Security Alerts
+          </h2>
+          <input
+            type="text"
+            value={resolutionNotes}
+            onChange={(e) => setResolutionNotes(e.target.value)}
+            placeholder="Optional investigation / resolution notes..."
+            className="min-w-[260px] rounded-lg border border-surface-border px-3 py-1.5 text-xs text-ink"
+          />
+        </div>
         <div className="mt-4 space-y-3">
           {alerts.length === 0 ? (
             <p className="text-xs text-ink-muted">No security alerts recorded.</p>

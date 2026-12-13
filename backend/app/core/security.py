@@ -27,6 +27,26 @@ async def rate_limit_auth(request: Request) -> None:
     bucket.append(now)
 
 
+def _record_sec_event(
+    event_type: str,
+    severity: str,
+    user_id: Optional[str] = None,
+    error_code: Optional[str] = None,
+    outcome: str = "blocked",
+) -> None:
+    try:
+        from app.services.security_perf_service import security_perf_service
+        security_perf_service.record_security_event(
+            event_type=event_type,
+            severity=severity,
+            user_id=user_id,
+            outcome=outcome,
+            error_code=error_code,
+        )
+    except Exception:
+        pass
+
+
 async def get_current_user(
     authorization: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
@@ -46,7 +66,7 @@ async def get_current_user(
         uid = decoded.get("uid")
         email = (decoded.get("email") or "").strip().lower()
         is_verified_super_admin = bool(
-            decoded.get("email_verified") and email and email in settings.super_admin_email_set
+            decoded.get("email_verified") and email and email in get_settings().super_admin_email_set
         )
         if uid:
             user_doc = firebase_service.get_document("users", uid)
@@ -61,8 +81,10 @@ async def get_current_user(
             decoded["super_admin"] = True
         return decoded
     except ForbiddenError:
+        _record_sec_event("permission_denied", "medium", error_code="ACCOUNT_SUSPENDED")
         raise
     except Exception as exc:
+        _record_sec_event("authentication_failed", "low", error_code="INVALID_TOKEN")
         raise UnauthorizedError(f"Invalid or expired authentication token: {exc}")
 
 
@@ -94,6 +116,7 @@ async def require_admin(
 ) -> Dict[str, Any]:
     """Ensure the authenticated Firebase user has admin or super_admin privileges."""
     if not is_admin_user(user):
+        _record_sec_event("permission_denied", "medium", user_id=user.get("uid"), error_code="ADMIN_REQUIRED")
         raise ForbiddenError("Administrator role is required for this operation.")
     return user
 
@@ -104,5 +127,6 @@ async def require_super_admin(
     """Ensure the authenticated Firebase user has super_admin privileges."""
     role = user.get("role", "public_user")
     if not (user.get("super_admin", False) or role == "super_admin"):
+        _record_sec_event("permission_denied", "high", user_id=user.get("uid"), error_code="SUPER_ADMIN_REQUIRED")
         raise ForbiddenError("Super administrator role is required for this operation.")
     return user

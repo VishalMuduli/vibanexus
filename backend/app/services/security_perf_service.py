@@ -239,8 +239,25 @@ class SecurityAndPerformanceService:
         firebase_service.set_document(HEALTH_LOGS_COL, rec.health_check_id, rec.model_dump(mode="json"))
         return rec
 
-    def get_performance_overview(self) -> Dict[str, Any]:
+    def get_performance_overview(
+        self,
+        date_filter: Optional[str] = None,
+        component_filter: Optional[str] = None,
+    ) -> Dict[str, Any]:
         timings = list(self._api_timings)
+        if date_filter:
+            timings = [t for t in timings if str(t.get("measured_at", "")).startswith(date_filter)]
+        if component_filter and component_filter != "all":
+            comp_prefixes = {
+                "gis": ("/api/v1/gis", "/api/v1/india-gis", "/api/v1/map"),
+                "ai": ("/api/v1/ai",),
+                "storage": ("/api/v1/files", "/api/v1/downloads", "/api/v1/admin/files"),
+                "database": ("/api/v1/resources", "/api/v1/categories", "/api/v1/search"),
+                "api": ("/api",),
+            }
+            prefixes = comp_prefixes.get(component_filter, ())
+            if prefixes:
+                timings = [t for t in timings if any(str(t.get("path", "")).startswith(p) for p in prefixes)]
         durations = sorted(t["duration_ms"] for t in timings)
         avg_ms = round(sum(durations) / len(durations), 2) if durations else None
         p95_ms = durations[int(len(durations) * 0.95)] if durations else None
@@ -276,6 +293,12 @@ class SecurityAndPerformanceService:
                 "firebase_connected": firebase_service.is_initialized,
                 "measurement_source": "calculated_estimate",
                 "note": "Exact Firestore billing/read-quota metrics require Google Cloud Monitoring.",
+                "free_tier_limits": {
+                    "firestore_reads_per_day": 50000,
+                    "firestore_writes_per_day": 20000,
+                    "firestore_deletes_per_day": 20000,
+                    "firestore_storage_gib": 1,
+                },
                 "collections_tracked": ["resources", "users", "security_events", "resource_downloads", "resource_versions"],
             }
         if component == "storage":

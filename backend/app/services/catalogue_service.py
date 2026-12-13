@@ -14,6 +14,7 @@ from app.models.resource import (
     VerificationStatus,
 )
 from app.services.firebase_service import firebase_service
+from app.services.security_perf_service import security_perf_service
 
 COLLECTION = "resources"
 UPDATES_COLLECTION = "resource_updates"
@@ -128,19 +129,33 @@ class CatalogueService:
         return items[start:end], total
 
     def get_featured_resources(self, limit: int = 6) -> List[CatalogueResource]:
+        cache_key = f"catalogue:featured:{limit}"
+        cached = security_perf_service.cache_get(cache_key)
+        if cached is not None:
+            return cached
         items, _ = self.list_resources(featured_only=True, public_only=True, page=1, page_size=limit)
-        if items:
-            return items
-        fallback, _ = self.list_resources(public_only=True, page=1, page_size=limit)
-        return fallback
+        if not items:
+            items, _ = self.list_resources(public_only=True, page=1, page_size=limit)
+        security_perf_service.cache_set(cache_key, items, ttl_seconds=60)
+        return items
 
     def get_recent_resources(self, limit: int = 6) -> List[CatalogueResource]:
+        cache_key = f"catalogue:recent:{limit}"
+        cached = security_perf_service.cache_get(cache_key)
+        if cached is not None:
+            return cached
         items, _ = self.list_resources(
             public_only=True, sort_by="created_at", sort_order="desc", page=1, page_size=limit
         )
+        security_perf_service.cache_set(cache_key, items, ttl_seconds=60)
         return items
 
     def get_resource(self, resource_id: str, public_only: bool = False) -> CatalogueResource:
+        if public_only:
+            cache_key = f"catalogue:public:{resource_id}"
+            cached = security_perf_service.cache_get(cache_key)
+            if cached is not None:
+                return cached
         doc = firebase_service.get_document(COLLECTION, resource_id)
         if not doc:
             raise NotFoundError("CatalogueResource", resource_id)
@@ -150,6 +165,8 @@ class CatalogueService:
             or res.verification_status != VerificationStatus.VERIFIED
         ):
             raise NotFoundError("CatalogueResource", resource_id)
+        if public_only:
+            security_perf_service.cache_set(f"catalogue:public:{resource_id}", res, ttl_seconds=60)
         return res
 
     def create_resource(
@@ -174,6 +191,7 @@ class CatalogueService:
             "created_by": actor_uid,
         }
         firebase_service.set_document(COLLECTION, resource_id, record)
+        security_perf_service.cache_invalidate_prefix("catalogue:")
         return CatalogueResource(**record)
 
     def update_resource(
@@ -199,6 +217,7 @@ class CatalogueService:
         now = datetime.now(timezone.utc).isoformat()
         existing["updated_at"] = now
         firebase_service.set_document(COLLECTION, resource_id, existing)
+        security_perf_service.cache_invalidate_prefix("catalogue:")
 
         if updated_fields:
             rec = ResourceUpdateRecord(
@@ -237,6 +256,7 @@ class CatalogueService:
         ):
             existing["resource_status"] = ResourceStatus.VERIFIED.value
         firebase_service.set_document(COLLECTION, resource_id, existing)
+        security_perf_service.cache_invalidate_prefix("catalogue:")
         return CatalogueResource(**existing)
 
     def publish_resource(self, resource_id: str, actor_uid: str) -> CatalogueResource:
@@ -280,6 +300,7 @@ class CatalogueService:
     def delete_resource(self, resource_id: str) -> None:
         if not firebase_service.delete_document(COLLECTION, resource_id):
             raise NotFoundError("CatalogueResource", resource_id)
+        security_perf_service.cache_invalidate_prefix("catalogue:")
 
 
 catalogue_service = CatalogueService()

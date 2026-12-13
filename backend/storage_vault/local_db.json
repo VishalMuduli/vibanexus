@@ -1,0 +1,1 @@
+{"system_health_logs": {"hc_24e753f4dc": {"health_check_id": "hc_24e753f4dc", "component": "backend_api", "status": "ready", "checked_at": "2026-12-13T17:08:01.250464+00:00", "duration": 0.0, "error_code": null}}}

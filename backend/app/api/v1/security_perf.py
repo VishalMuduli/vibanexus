@@ -24,8 +24,11 @@ sec_router = APIRouter(
 
 
 @perf_router.get("/overview")
-async def performance_overview() -> Dict[str, Any]:
-    return security_perf_service.get_performance_overview()
+async def performance_overview(
+    date: Optional[str] = Query(default=None, description="Filter measured requests by YYYY-MM-DD"),
+    component: Optional[str] = Query(default=None, description="Filter by component: all, api, database, storage, gis, ai"),
+) -> Dict[str, Any]:
+    return security_perf_service.get_performance_overview(date_filter=date, component_filter=component)
 
 
 @perf_router.get("/{component}")
