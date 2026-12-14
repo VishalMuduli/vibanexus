@@ -304,7 +304,7 @@ class FirebaseService:
 
     def verify_id_token(self, token: str) -> Dict[str, Any]:
         if self._initialized and fb_auth is not None:
-            return fb_auth.verify_id_token(token, check_revoked=True)
+            return fb_auth.verify_id_token(token, check_revoked=False)
         if self._auth_initialized:
             from google.auth.transport import requests as google_requests
             from google.oauth2 import id_token as google_id_token

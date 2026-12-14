@@ -163,8 +163,13 @@ async function resolveAuthToken(explicitToken?: string): Promise<string | undefi
   if (explicitToken) return explicitToken;
   try {
     const auth = getFirebaseAuth();
-    if (auth?.currentUser) {
-      return await auth.currentUser.getIdToken();
+    if (auth) {
+      if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+        await auth.authStateReady();
+      }
+      if (auth.currentUser) {
+        return await auth.currentUser.getIdToken();
+      }
     }
   } catch {
     // Ignore client auth lookup errors
@@ -176,7 +181,7 @@ async function request<T>(
   path: string,
   options: RequestInit & { token?: string; timeoutMs?: number } = {}
 ): Promise<T> {
-  const { token, timeoutMs = 15000, headers, ...rest } = options;
+  const { token, timeoutMs = 30000, headers, ...rest } = options;
   const url = `${env.apiBaseUrl}${path}`;
 
   const mergedHeaders = new Headers(headers);

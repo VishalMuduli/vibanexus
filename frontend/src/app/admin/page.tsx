@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Bell, CheckCircle2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { apiClient, ApiClientError } from '@/lib/api-client';
+import { useAuth } from '@/context/AuthContext';
 import type {
   AdminDashboardSummary,
   AdminGlobalSearchResponse,
@@ -17,6 +18,7 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 
 export default function AdminOverviewPage() {
+  const { user, loading: authLoading } = useAuth();
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [tasks, setTasks] = useState<AdminPendingTasks | null>(null);
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
@@ -28,15 +30,17 @@ export default function AdminOverviewPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
+    if (authLoading || !user) return;
     setLoading(true);
     setError(null);
     try {
+      const token = (await user.getIdToken()) || undefined;
       const [sum, tsk, notifs, sys, kycNotifs] = await Promise.all([
-        apiClient.adminDashboard.getSummary(),
-        apiClient.adminDashboard.getPendingTasks(),
-        apiClient.adminDashboard.getNotifications(),
-        apiClient.adminDashboard.getSystemStatus(),
-        apiClient.adminKycAndSubs.listKycNotifications('pending').catch(() => ({ pending_count: 0, notifications: [] })),
+        apiClient.adminDashboard.getSummary(token),
+        apiClient.adminDashboard.getPendingTasks(token),
+        apiClient.adminDashboard.getNotifications(token),
+        apiClient.adminDashboard.getSystemStatus(token),
+        apiClient.adminKycAndSubs.listKycNotifications('pending', token).catch(() => ({ pending_count: 0, notifications: [] })),
       ]);
       setSummary(sum);
       setTasks(tsk);
@@ -48,7 +52,7 @@ export default function AdminOverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [authLoading, user]);
 
   useEffect(() => {
     void loadDashboard();
