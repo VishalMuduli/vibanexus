@@ -33,7 +33,7 @@ export default function AdminFilesHistoryPage() {
         <Link href="/admin/files" className="text-xs font-medium text-teal hover:underline">Back to Files</Link>
       </div>
       {error && <ErrorMessage message={error} onRetry={load} />}
-      {logs.length === 0 ? (
+      {error ? null : logs.length === 0 ? (
         <EmptyState title="No Upload Activity Recorded" description="Upload attempts and validation outcomes appear here." />
       ) : (
         <Card className="overflow-x-auto">

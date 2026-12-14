@@ -43,7 +43,7 @@ export default function AdminFilesVerificationPage() {
         <Link href="/admin/files" className="text-xs font-medium text-teal hover:underline">Back to Files</Link>
       </div>
       {error && <ErrorMessage message={error} onRetry={load} />}
-      {files.length === 0 ? (
+      {error ? null : files.length === 0 ? (
         <EmptyState title="No Files Awaiting Verification" description="All uploaded files have been reviewed." />
       ) : (
         <div className="space-y-3">
