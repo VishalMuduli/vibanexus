@@ -229,6 +229,26 @@ class FirebaseService:
             self._mem(collection).set(doc_id, data)
             self._save_local_db()
 
+    def update_document(self, collection: str, doc_id: str, updates: Dict[str, Any]) -> None:
+        """Partial merge update so unrelated fields in Firestore are never overwritten."""
+        if not updates:
+            return
+        if self._db is not None:
+            try:
+                self._db.collection(collection).document(doc_id).set(updates, merge=True)
+            except Exception as exc:
+                logger.exception("Firestore update_document failed for %s/%s: %s", collection, doc_id, exc)
+                raise AppException(
+                    code="DATABASE_UNAVAILABLE",
+                    message="Unable to update the database right now. Please try again.",
+                    status_code=503,
+                )
+        else:
+            existing = self._mem(collection).get(doc_id) or {}
+            existing.update(updates)
+            self._mem(collection).set(doc_id, existing)
+            self._save_local_db()
+
     def delete_document(self, collection: str, doc_id: str) -> bool:
         if self._db is not None:
             try:

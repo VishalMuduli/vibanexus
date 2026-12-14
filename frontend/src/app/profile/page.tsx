@@ -114,6 +114,7 @@ function ProfileContent() {
   const [designation, setDesignation] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   // Backend data state (KYC, Subscription, Usage, Payments)
   const [dashboard, setDashboard] = useState<UserDashboardSummary | null>(null);
@@ -198,23 +199,48 @@ function ProfileContent() {
     }
   }, [searchParams]);
 
+  const saveProfileToBackend = useCallback(
+    async (isAutoSave = false) => {
+      if (!fullName.trim() || fullName.trim().length < 2) {
+        if (!isAutoSave) setProfileError('Full name must be at least 2 characters.');
+        return;
+      }
+      setSavingProfile(true);
+      setProfileError(null);
+      if (!isAutoSave) setProfileMsg(null);
+      try {
+        await apiClient.users.updateMe({
+          full_name: fullName.trim(),
+          organization: organization.trim() || undefined,
+          designation: designation.trim() || undefined,
+        });
+        await refreshProfile();
+        setProfileMsg(isAutoSave ? 'Auto-saved to Firebase.' : 'Profile saved to Firebase.');
+      } catch (err) {
+        setProfileError(err instanceof ApiClientError ? err.message : 'Unable to save profile changes.');
+      } finally {
+        setSavingProfile(false);
+      }
+    },
+    [designation, fullName, organization, refreshProfile]
+  );
+
+  useEffect(() => {
+    if (!profile || activeTab !== 'personal') return;
+    const isDirty =
+      fullName.trim() !== (profile.full_name || '').trim() ||
+      organization.trim() !== (profile.organization || '').trim() ||
+      designation.trim() !== (profile.designation || '').trim();
+    if (!isDirty || fullName.trim().length < 2) return;
+    const timer = setTimeout(() => {
+      void saveProfileToBackend(true);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [activeTab, designation, fullName, organization, profile, saveProfileToBackend]);
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingProfile(true);
-    setProfileMsg(null);
-    try {
-      await apiClient.users.updateMe({
-        full_name: fullName.trim(),
-        organization: organization.trim() || undefined,
-        designation: designation.trim() || undefined,
-      });
-      await refreshProfile();
-      setProfileMsg('Profile updated successfully.');
-    } catch (err) {
-      setProfileMsg(err instanceof ApiClientError ? err.message : 'Unable to update profile.');
-    } finally {
-      setSavingProfile(false);
-    }
+    await saveProfileToBackend(false);
   };
 
   const handleStageFile = (docType: string, file: File | undefined) => {
@@ -627,10 +653,18 @@ function ProfileContent() {
                     />
                   </div>
                 </div>
-                <Button type="submit" loading={savingProfile}>
-                  Save Profile Changes
-                </Button>
-                {profileMsg && <p className="rounded-md bg-surface-muted p-3 text-navy">{profileMsg}</p>}
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="submit" loading={savingProfile}>
+                    {savingProfile ? 'Saving...' : 'Save Profile Changes'}
+                  </Button>
+                  {savingProfile && <span className="text-xs text-ink-muted">Saving to Firebase...</span>}
+                </div>
+                {profileError && (
+                  <p className="rounded-md border border-rose-200 bg-rose-50 p-3 text-rose-700">{profileError}</p>
+                )}
+                {profileMsg && (
+                  <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">{profileMsg}</p>
+                )}
               </form>
             </Card>
           )}

@@ -72,15 +72,56 @@ class UserService:
         return profile
 
     def update_profile(self, auth_user: Dict[str, Any], payload: UserProfileUpdate) -> UserProfile:
-        profile = self.get_or_create_profile(auth_user).model_dump(mode="json")
+        uid = auth_user["uid"]
+        prev_profile = self.get_or_create_profile(auth_user).model_dump(mode="json")
         updates = payload.model_dump(mode="json", exclude_unset=True)
         # Never allow users to overwrite protected fields
-        for protected in ("uid", "role", "account_status", "email_verified", "created_at"):
+        for protected in ("uid", "role", "account_status", "email_verified", "created_at", "kyc_status"):
             updates.pop(protected, None)
-        profile.update(updates)
-        profile["updated_at"] = datetime.now(timezone.utc).isoformat()
-        firebase_service.set_document(USERS_COLLECTION, auth_user["uid"], profile)
-        return UserProfile(**profile)
+        if not updates:
+            return UserProfile(**prev_profile)
+
+        now = datetime.now(timezone.utc).isoformat()
+        updates["updated_at"] = now
+        firebase_service.update_document(USERS_COLLECTION, uid, updates)
+        security_perf_service.cache_invalidate_prefix(f"user_doc:{uid}")
+
+        # Sync non-sensitive full_name to unapproved KYC draft if present
+        if updates.get("full_name"):
+            kyc_doc = firebase_service.get_document("user_kyc_profiles", uid)
+            if kyc_doc and kyc_doc.get("status") != "approved":
+                firebase_service.update_document(
+                    "user_kyc_profiles",
+                    uid,
+                    {"full_name": updates["full_name"], "updated_at": now},
+                )
+
+        # Record immutable profile change history without sensitive identity values
+        changed_fields = sorted(k for k in updates if k != "updated_at")
+        prev_summary = {k: prev_profile.get(k) for k in changed_fields}
+        new_summary = {k: updates.get(k) for k in changed_fields}
+        act_id = f"act_{uuid4().hex[:12]}"
+        firebase_service.set_document(
+            "admin_activity_history",
+            act_id,
+            {
+                "activity_id": act_id,
+                "actor_uid": uid,
+                "actor_role": str(prev_profile.get("role") or "public_user"),
+                "action": "customer_profile_updated",
+                "module": "User Profile",
+                "customer_id": uid,
+                "affected_record": "user_profile",
+                "previous_value": str(prev_summary),
+                "updated_value": str(new_summary),
+                "reason": "Customer updated profile fields",
+                "outcome": "success",
+                "timestamp": now,
+            },
+        )
+
+        merged = {**prev_profile, **updates}
+        return UserProfile(**merged)
 
     def sync_auth_users_to_firestore(self) -> int:
         if not firebase_service.is_initialized or fb_auth is None:
